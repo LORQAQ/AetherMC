@@ -29,20 +29,36 @@ public static class HttpClientFactory
         return client;
     });
 
-    private static readonly Lazy<HttpClient> SharedBulkDownloadClient = new(() =>
+    private static HttpClient CreateBulkClient(bool useProxy)
     {
-        // Dedicated HTTP/1.1 bulk download client (like PCL2's HttpWebRequest):
-        // Avoids HTTP/2 single-TCP Head-of-Line blocking on lossy cross-border routes while
-        // maintaining 256 persistent keep-alive connections per CDN host!
         var handler = new SocketsHttpHandler
         {
-            AutomaticDecompression = DecompressionMethods.None, // Avoid wasting CPU/headers on already-compressed .jar/.ogg/.png
+            UseProxy = useProxy,
+            AutomaticDecompression = DecompressionMethods.None,
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
-            MaxConnectionsPerServer = 256,
-            ConnectTimeout = TimeSpan.FromSeconds(8),
+            MaxConnectionsPerServer = 512,
+            ConnectTimeout = TimeSpan.FromSeconds(7),
             AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 10
+            MaxAutomaticRedirections = 10,
+            ConnectCallback = async (ctx, ct) =>
+            {
+                var sock = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp)
+                {
+                    NoDelay = true,
+                    ReceiveBufferSize = 262144
+                };
+                try
+                {
+                    await sock.ConnectAsync(ctx.DnsEndPoint, ct);
+                    return new System.Net.Sockets.NetworkStream(sock, ownsSocket: true);
+                }
+                catch
+                {
+                    sock.Dispose();
+                    throw;
+                }
+            }
         };
 
         var client = new HttpClient(handler)
@@ -54,10 +70,30 @@ public static class HttpClientFactory
         client.DefaultRequestHeaders.UserAgent.ParseAdd("AetherMC/2.0.0 (Windows NT; Lightweight Minecraft Launcher)");
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
         return client;
-    });
+    }
+
+    private static readonly Lazy<HttpClient> SharedBulkDownloadClient = new(() => CreateBulkClient(useProxy: true));
+    private static readonly Lazy<HttpClient> SharedDirectBulkClient = new(() => CreateBulkClient(useProxy: false));
 
     public static HttpClient Client => SharedClient.Value;
     public static HttpClient BulkDownloadClient => SharedBulkDownloadClient.Value;
+    public static HttpClient DirectBulkDownloadClient => SharedDirectBulkClient.Value;
+
+    public static bool HasActiveSystemProxy
+    {
+        get
+        {
+            try
+            {
+                var uri = new Uri("https://piston-data.mojang.com/");
+                var proxy = HttpClient.DefaultProxy;
+                if (proxy == null || proxy.IsBypassed(uri)) return false;
+                var pUri = proxy.GetProxy(uri);
+                return pUri != null && !string.Equals(pUri.Host, uri.Host, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+    }
 
     public static async Task<string> GetStringWithFallbackAsync(IEnumerable<string> urls, CancellationToken ct = default, int perUrlTimeoutSec = 15)
     {

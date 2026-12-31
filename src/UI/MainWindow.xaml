@@ -1866,7 +1866,7 @@
                                                     <TextBlock Text="并发线程" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                                     <TextBlock x:Name="TxtConcurrencyVal" Text="64" HorizontalAlignment="Right" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
                                                 </Grid>
-                                                <Slider x:Name="SldConcurrency" Minimum="8" Maximum="128" TickFrequency="8" IsSnapToTickEnabled="True" ValueChanged="OnConcurrencyChanged"/>
+                                                <Slider x:Name="SldConcurrency" Minimum="16" Maximum="192" TickFrequency="16" IsSnapToTickEnabled="True" ValueChanged="OnConcurrencyChanged"/>
                                             </StackPanel>
                                         </Grid>
 

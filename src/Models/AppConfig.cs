@@ -78,7 +78,7 @@ public class AppConfig
 
     // Download settings
     public MirrorSourceMode MirrorMode { get; set; } = MirrorSourceMode.Auto;
-    public int MaxDownloadConcurrency { get; set; } = 64;
+    public int MaxDownloadConcurrency { get; set; } = 96;
     public bool EnableChunkedDownload { get; set; } = true;
     public int DownloadTimeoutSeconds { get; set; } = 30;
 
