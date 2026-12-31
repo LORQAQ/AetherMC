@@ -12,9 +12,9 @@ namespace AetherMC.Services;
 
 public class DownloadEngine
 {
-    private const long InMemoryMaxBytes = 4 * 1024 * 1024;          // <= 4 MB: stream in RAM + instant SHA1 + 1 single atomic write (kills Defender 3x-scan!)
-    private const long SingleChunkThresholdBytes = 2 * 1024 * 1024; // Single big file download (Java/Modpack): >= 2 MB -> 12-segment raced chunks
-    private const long BatchChunkThresholdBytes = 8 * 1024 * 1024;  // Inside 64-file batch: only >= 8 MB (e.g. client.jar) chunks -> prevents socket explosion!
+    private const long InMemoryMaxBytes = 4 * 1024 * 1024;           // <= 4 MB: RAM stream + instant SHA1 + single atomic disk write
+    private const long SingleChunkThresholdBytes = 2 * 1024 * 1024;  // Standalone big file (Java / Modpack): >= 2 MB -> 12-segment raced chunks
+    private const long BatchChunkThresholdBytes = 15 * 1024 * 1024;  // Inside 64-file batch: only >= 15 MB (client.jar / fastutil) chunks!
     private const int SingleChunkSegments = 12;
     private const int BatchChunkSegments = 8;
     private const int RaceProbeBytes = 65536; // 64 KB
@@ -22,9 +22,9 @@ public class DownloadEngine
 
     private sealed class HostSpeedStats
     {
-        public double EwmaBytesPerSec = 1024 * 1024; // 1 MB/s neutral prior
+        public double EwmaBytesPerSec = 1024 * 1024;
+        public double EwmaSuccessRate = 1.0;
         public int Samples;
-        public double FailurePenalty;
         public readonly object Gate = new();
 
         public double EffectiveWeight
@@ -32,19 +32,23 @@ public class DownloadEngine
             get
             {
                 lock (Gate)
-                    return Math.Max(16_384, EwmaBytesPerSec / (1.0 + FailurePenalty * 4.0));
+                {
+                    // Cubic reliability penalty: a host with 35% timeout rate drops to ~27% weight automatically!
+                    double reliability = Math.Clamp(EwmaSuccessRate, 0.05, 1.0);
+                    return Math.Max(8_192, EwmaBytesPerSec * reliability * reliability * reliability);
+                }
             }
         }
 
         public void RecordSuccess(long bytes, double elapsedSec)
         {
             if (bytes <= 0 || elapsedSec <= 0.001) return;
-            double speed = Math.Min(bytes / elapsedSec, 80 * 1024 * 1024);
+            double speed = Math.Min(bytes / elapsedSec, 100 * 1024 * 1024);
             lock (Gate)
             {
                 EwmaBytesPerSec = Samples == 0 ? speed : (EwmaBytesPerSec * 0.72 + speed * 0.28);
+                EwmaSuccessRate = Samples == 0 ? 1.0 : (EwmaSuccessRate * 0.85 + 0.15);
                 Samples++;
-                FailurePenalty = Math.Max(0, FailurePenalty * 0.65 - 0.12);
             }
         }
 
@@ -52,8 +56,9 @@ public class DownloadEngine
         {
             lock (Gate)
             {
-                FailurePenalty = Math.Min(12.0, FailurePenalty + 1.4);
-                EwmaBytesPerSec *= 0.75;
+                EwmaSuccessRate = Samples == 0 ? 0.45 : (EwmaSuccessRate * 0.75);
+                EwmaBytesPerSec *= 0.80;
+                Samples++;
             }
         }
     }
@@ -76,11 +81,6 @@ public class DownloadEngine
         HostStats.GetOrAdd(GetHostKey(url), _ => new HostSpeedStats()).RecordFailure();
     }
 
-    /// <summary>
-    /// PCL2-style multi-source weighted distribution:
-    /// Uses BOTH mirrors simultaneously proportional to their real-time throughput (aggregating bandwidth!),
-    /// while automatically shifting 95%+ traffic away from any dead/throttled source.
-    /// </summary>
     private static List<string> SelectWeightedCandidateOrder(IReadOnlyList<string> rawUrls, int batchIndex)
     {
         var distinct = rawUrls.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -93,7 +93,7 @@ public class DownloadEngine
                 .ToList();
         }
 
-        // First 12 items alternate evenly to collect fresh real-time speed samples on both sources
+        // First 12 items sample both mirrors evenly
         if (batchIndex < 12)
         {
             if (batchIndex % 2 == 1)
@@ -101,24 +101,55 @@ public class DownloadEngine
             return distinct;
         }
 
-        // Aggregate BOTH sources simultaneously proportional to their live speed weights!
         var top2 = distinct.Take(2).ToList();
         double w0 = HostStats.TryGetValue(GetHostKey(top2[0]), out var s0) ? s0.EffectiveWeight : 1024 * 1024;
         double w1 = HostStats.TryGetValue(GetHostKey(top2[1]), out var s1) ? s1.EffectiveWeight : 1024 * 1024;
 
-        // If one host is dramatically slower (< 20% of the fast host), keep 95% on the fast host (5% recovery probe)
-        double total = w0 + w1;
-        double p0 = w0 / total;
-        if (p0 > 0.85) p0 = 0.95;
-        else if (p0 < 0.15) p0 = 0.05;
+        double p0 = w0 / (w0 + w1);
+        if (p0 > 0.88) p0 = 0.96;
+        else if (p0 < 0.12) p0 = 0.04;
 
-        // Deterministic low-discrepancy split across batch items
-        double slot = ((batchIndex * 0.61803398875) % 1.0);
+        double slot = (batchIndex * 0.61803398875) % 1.0;
         if (slot >= p0)
-        {
             (distinct[0], distinct[1]) = (distinct[1], distinct[0]);
-        }
+
         return distinct;
+    }
+
+    /// <summary>
+    /// Interleaves huge files first (so client.jar starts at t=0), then mixes medium & small files
+    /// so we neither starve 64 large music tracks simultaneously nor hit a 99% long-tail!
+    /// </summary>
+    private static List<(DownloadItem Item, int Index)> BuildInterleavedSchedule(IReadOnlyList<DownloadItem> items)
+    {
+        var huge = new List<DownloadItem>();
+        var medium = new List<DownloadItem>();
+        var small = new List<DownloadItem>();
+
+        foreach (var it in items)
+        {
+            if (it.ExpectedSize >= BatchChunkThresholdBytes) huge.Add(it);
+            else if (it.ExpectedSize >= 512 * 1024) medium.Add(it);
+            else small.Add(it);
+        }
+
+        huge.Sort((a, b) => b.ExpectedSize.CompareTo(a.ExpectedSize));
+        medium.Sort((a, b) => b.ExpectedSize.CompareTo(a.ExpectedSize));
+        small.Sort((a, b) => b.ExpectedSize.CompareTo(a.ExpectedSize));
+
+        var ordered = new List<DownloadItem>(items.Count);
+        ordered.AddRange(huge);
+
+        // Interleave 1 medium file with every 4 small files -> keeps file count flying AND pipe saturated!
+        int mi = 0, si = 0;
+        while (mi < medium.Count || si < small.Count)
+        {
+            if (mi < medium.Count) ordered.Add(medium[mi++]);
+            for (int k = 0; k < 4 && si < small.Count; k++)
+                ordered.Add(small[si++]);
+        }
+
+        return ordered.Select((item, idx) => (item, idx)).ToList();
     }
 
     public static async Task<bool> VerifyFileAsync(
@@ -142,16 +173,14 @@ public class DownloadEngine
         {
             await using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
             var hash = await SHA512.HashDataAsync(fs, ct);
-            var hex = Convert.ToHexString(hash);
-            return string.Equals(hex, expectedSha512.Trim(), StringComparison.OrdinalIgnoreCase);
+            return string.Equals(Convert.ToHexString(hash), expectedSha512.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         if (!string.IsNullOrWhiteSpace(expectedSha1))
         {
             await using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, useAsync: true);
             var hash = await SHA1.HashDataAsync(fs, ct);
-            var hex = Convert.ToHexString(hash);
-            return string.Equals(hex, expectedSha1.Trim(), StringComparison.OrdinalIgnoreCase);
+            return string.Equals(Convert.ToHexString(hash), expectedSha1.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         return true;
@@ -199,7 +228,7 @@ public class DownloadEngine
             return;
         }
 
-        // Pre-create all unique parent directories ONCE up-front (avoids thousands of redundant NTFS checks!)
+        // Pre-create all unique target directories once up-front
         var uniqueDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in items)
         {
@@ -209,13 +238,8 @@ public class DownloadEngine
         foreach (var d in uniqueDirs)
             Directory.CreateDirectory(d);
 
-        // Largest-first scheduling eliminates the "99% long-tail" wait on client.jar & large music files!
-        var scheduledItems = items
-            .OrderByDescending(i => i.ExpectedSize)
-            .Select((item, idx) => (Item: item, Index: idx))
-            .ToList();
+        var scheduledItems = BuildInterleavedSchedule(items);
 
-        // Scale concurrency cleanly across dual sources (up to 96 concurrent lightweight tasks for tiny assets)
         var clampedConcurrency = Math.Clamp(maxConcurrency, 1, 128);
         int totalFiles = scheduledItems.Count;
         int completedFiles = 0;
@@ -224,6 +248,7 @@ public class DownloadEngine
 
         var createdFiles = new ConcurrentBag<string>();
         var touchedPartFiles = new ConcurrentBag<string>();
+        using var chunkGate = new SemaphoreSlim(2, 2); // At most 2 huge files chunking concurrently -> zero socket explosion!
 
         var sw = Stopwatch.StartNew();
         long lastSampleBytes = 0;
@@ -241,6 +266,7 @@ public class DownloadEngine
                     return;
 
                 long curBytes = Interlocked.Read(ref downloadedBytes);
+                if (totalExpectedBytes > 0 && curBytes > totalExpectedBytes) curBytes = totalExpectedBytes;
                 long deltaMs = Math.Max(1, nowMs - lastSampleMs);
                 long deltaBytes = Math.Max(0, curBytes - lastSampleBytes);
                 double instantSpeed = deltaBytes * 1000.0 / deltaMs;
@@ -285,6 +311,7 @@ public class DownloadEngine
                     enableChunked,
                     isInsideBatch: true,
                     batchIndex: entry.Index,
+                    chunkGate: chunkGate,
                     bytesDelta =>
                     {
                         Interlocked.Add(ref downloadedBytes, bytesDelta);
@@ -322,7 +349,7 @@ public class DownloadEngine
         Action<long>? onBytesReceived = null,
         CancellationToken ct = default)
     {
-        return DownloadSingleInternalAsync(item, enableChunked, isInsideBatch: false, batchIndex: -1, onBytesReceived, null, null, ct);
+        return DownloadSingleInternalAsync(item, enableChunked, isInsideBatch: false, batchIndex: -1, chunkGate: null, onBytesReceived, null, null, ct);
     }
 
     private static async Task DownloadSingleInternalAsync(
@@ -330,6 +357,7 @@ public class DownloadEngine
         bool enableChunked,
         bool isInsideBatch,
         int batchIndex,
+        SemaphoreSlim? chunkGate,
         Action<long>? onBytesReceived,
         ConcurrentBag<string>? createdFilesTracker,
         ConcurrentBag<string>? touchedPartTracker,
@@ -346,8 +374,9 @@ public class DownloadEngine
         if (urls.Count == 0)
             throw new InvalidOperationException($"下载项 {item.DisplayName} 缺少有效 URL");
 
-        // FAST PATH (PCL2 style): Files <= 4 MB stream directly into RAM, verify SHA1 in RAM,
-        // kill stragglers via 2.5s hedged dual-source race, then write atomically ONCE to disk!
+        // FAST PATH (PCL2 style): Files <= 4 MB stream directly into RAM over HTTP/1.1,
+        // verify SHA1 in RAM, fire hedged backup ONLY if first-byte stalls (never killing active transfers!),
+        // and write atomically ONCE to disk!
         if (item.ExpectedSize > 0 && item.ExpectedSize <= InMemoryMaxBytes)
         {
             if (!isInsideBatch)
@@ -360,7 +389,7 @@ public class DownloadEngine
             return;
         }
 
-        // LARGE FILE PATH (> 4 MB or unknown size, e.g. client.jar, Adoptium Java, Modpack archive)
+        // LARGE FILE PATH (> 4 MB or unknown size)
         var parentDir = Path.GetDirectoryName(item.DestinationPath);
         if (!string.IsNullOrEmpty(parentDir))
             Directory.CreateDirectory(parentDir);
@@ -376,24 +405,35 @@ public class DownloadEngine
 
             if (enableChunked && (item.ExpectedSize <= 0 || item.ExpectedSize >= chunkThreshold))
             {
-                ct.ThrowIfCancellationRequested();
-                TryDeleteQuietly(partPath);
-                bool chunkedOk = await TryRaceAndChunkedDownloadAsync(urls, partPath, item.ExpectedSize, chunkThreshold, chunkSegments, onBytesReceived, ct);
-                if (chunkedOk)
+                bool acquiredGate = chunkGate == null || await chunkGate.WaitAsync(0, ct);
+                if (acquiredGate)
                 {
-                    if (await VerifyFileAsync(partPath, item.ExpectedSha1, item.ExpectedSha512, item.ExpectedSize, ct))
+                    try
                     {
                         ct.ThrowIfCancellationRequested();
-                        File.Move(partPath, item.DestinationPath, overwrite: true);
-                        createdFilesTracker?.Add(item.DestinationPath);
-                        return;
+                        TryDeleteQuietly(partPath);
+                        bool chunkedOk = await TryRaceAndChunkedDownloadAsync(urls, partPath, item.ExpectedSize, chunkThreshold, chunkSegments, onBytesReceived, ct);
+                        if (chunkedOk)
+                        {
+                            if (await VerifyFileAsync(partPath, item.ExpectedSha1, item.ExpectedSha512, item.ExpectedSize, ct))
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                File.Move(partPath, item.DestinationPath, overwrite: true);
+                                createdFilesTracker?.Add(item.DestinationPath);
+                                return;
+                            }
+                            TryDeleteQuietly(partPath);
+                        }
                     }
-                    TryDeleteQuietly(partPath);
+                    finally
+                    {
+                        chunkGate?.Release();
+                    }
                 }
             }
 
-            // Streaming fallback for large files (pass 1 tries all sources once; pass 2 retries if all failed)
-            for (int pass = 1; pass <= 2; pass++)
+            // Streaming fallback for large files (3 passes across all candidate mirrors)
+            for (int pass = 1; pass <= 3; pass++)
             {
                 var passUrls = pass == 1 ? urls : SelectWeightedCandidateOrder(item.CandidateUrls, -1);
                 foreach (var url in passUrls)
@@ -403,9 +443,11 @@ public class DownloadEngine
                     long fileBytes = 0;
                     try
                     {
+                        bool hasAlternateMirror = passUrls.Count > 1 && pass < 3;
                         await StreamLargeFileToDiskAsync(
                             url,
                             partPath,
+                            abortIfSlowerThanBytesPerSec: hasAlternateMirror ? 150 * 1024 : 0,
                             delta =>
                             {
                                 fileBytes += delta;
@@ -417,6 +459,7 @@ public class DownloadEngine
                         if (!await VerifyFileAsync(partPath, item.ExpectedSha1, item.ExpectedSha512, item.ExpectedSize, ct))
                         {
                             RecordHostFailure(url);
+                            if (fileBytes > 0) onBytesReceived?.Invoke(-fileBytes);
                             TryDeleteQuietly(partPath);
                             throw new IOException($"文件校验失败 (SHA/Size 不匹配): {item.DisplayName}");
                         }
@@ -430,13 +473,14 @@ public class DownloadEngine
                     catch (Exception ex) when (!ct.IsCancellationRequested)
                     {
                         RecordHostFailure(url);
+                        if (fileBytes > 0) onBytesReceived?.Invoke(-fileBytes);
                         lastException = ex;
                         TryDeleteQuietly(partPath);
                     }
                 }
 
-                if (pass < 2)
-                    await Task.Delay(150, ct);
+                if (pass < 3)
+                    await Task.Delay(200 * pass, ct);
             }
 
             throw new HttpRequestException($"下载失败 [{item.DisplayName}]: {lastException?.Message}", lastException);
@@ -449,9 +493,9 @@ public class DownloadEngine
     }
 
     /// <summary>
-    /// Downloads a small/medium file (&lt;= 4 MB) directly into memory with on-the-fly SHA1 verification,
-    /// firing a hedged request to the alternate mirror if the primary takes longer than the hedge budget (2.2s–4.5s).
-    /// Eliminates 99% of straggler stalls and eliminates Defender 3x temp-file scans!
+    /// Downloads &lt;= 4 MB files into RAM over HTTP/1.1 with on-the-fly SHA1 verification.
+    /// Uses first-byte / read-inactivity timeouts ONLY (NEVER aborts an actively streaming file!),
+    /// and fires a parallel hedged backup if the primary stalls past 2.5s.
     /// </summary>
     private static async Task DownloadSmallFileHedgedInMemoryAsync(
         DownloadItem item,
@@ -461,18 +505,16 @@ public class DownloadEngine
         CancellationToken ct)
     {
         Exception? lastErr = null;
-        int hedgeDelayMs = item.ExpectedSize < 512 * 1024 ? 2200 : 4200;
+        int hedgeDelayMs = item.ExpectedSize < 256 * 1024 ? 2200 : 4000;
 
-        for (int attempt = 0; attempt < 2; attempt++)
+        for (int attempt = 0; attempt < 3; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            string primary = attempt == 0 ? urls[0] : (urls.Count > 1 ? urls[1] : urls[0]);
-            string? backup = urls.Count > 1 ? (attempt == 0 ? urls[1] : urls[0]) : null;
+            string primary = (attempt % 2 == 0) ? urls[0] : (urls.Count > 1 ? urls[1] : urls[0]);
+            string? backup = urls.Count > 1 ? ((attempt % 2 == 0) ? urls[1] : urls[0]) : null;
 
             using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-
             var primaryTask = FetchAndVerifyInMemoryAsync(primary, item, raceCts.Token);
-            Task<(byte[] Data, int Length, string Url)?>? backupTask = null;
 
             try
             {
@@ -489,9 +531,7 @@ public class DownloadEngine
                             await CommitVerifiedMemoryFileAsync(item.DestinationPath, res.Value.Data, res.Value.Length, onBytesReceived, createdFilesTracker, ct);
                             return;
                         }
-                        // Primary failed immediately -> try backup immediately!
-                        backupTask = FetchAndVerifyInMemoryAsync(backup, item, raceCts.Token);
-                        var bRes = await backupTask;
+                        var bRes = await FetchAndVerifyInMemoryAsync(backup, item, raceCts.Token);
                         if (bRes != null)
                         {
                             raceCts.Cancel();
@@ -501,8 +541,8 @@ public class DownloadEngine
                     }
                     else
                     {
-                        // Primary is slow (straggler!) -> fire hedged backup request IN PARALLEL while keeping primary alive!
-                        backupTask = FetchAndVerifyInMemoryAsync(backup, item, raceCts.Token);
+                        // Primary slow -> fire hedged backup in parallel while primary keeps streaming!
+                        var backupTask = FetchAndVerifyInMemoryAsync(backup, item, raceCts.Token);
                         var winnerTask = await Task.WhenAny(primaryTask, backupTask);
                         var wRes = await winnerTask;
                         if (wRes != null)
@@ -511,7 +551,6 @@ public class DownloadEngine
                             await CommitVerifiedMemoryFileAsync(item.DestinationPath, wRes.Value.Data, wRes.Value.Length, onBytesReceived, createdFilesTracker, ct);
                             return;
                         }
-                        // Winner failed -> await the other candidate
                         var otherTask = winnerTask == primaryTask ? backupTask : primaryTask;
                         var oRes = await otherTask;
                         if (oRes != null)
@@ -541,8 +580,8 @@ public class DownloadEngine
                 lastErr = ex;
             }
 
-            if (attempt == 0)
-                await Task.Delay(120, ct);
+            if (attempt < 2)
+                await Task.Delay(180 * (attempt + 1), ct);
         }
 
         throw new HttpRequestException($"下载失败 [{item.DisplayName}]: {lastErr?.Message ?? "所有镜像源均校验失败或超时"}", lastErr);
@@ -563,7 +602,6 @@ public class DownloadEngine
         }
         createdFilesTracker?.Add(destPath);
         onBytesReceived?.Invoke(length);
-        // If canceled right at the commit boundary, clean up immediately!
         if (ct.IsCancellationRequested)
         {
             TryDeleteQuietly(destPath);
@@ -579,32 +617,29 @@ public class DownloadEngine
         var sw = Stopwatch.StartNew();
         try
         {
-            int hdrTimeoutSec = item.ExpectedSize < 512 * 1024 ? 5 : 8;
-            int totalTimeoutSec = item.ExpectedSize < 512 * 1024 ? 8 : 14;
+            int hdrTimeoutSec = item.ExpectedSize < 256 * 1024 ? 6 : 10;
 
             using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             hdrCts.CancelAfter(TimeSpan.FromSeconds(hdrTimeoutSec));
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            using var resp = await HttpClientFactory.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
+            using var resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
             if (!resp.IsSuccessStatusCode)
             {
                 RecordHostFailure(url);
                 return null;
             }
 
-            using var bodyCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            bodyCts.CancelAfter(TimeSpan.FromSeconds(totalTimeoutSec));
-
             int initialCap = item.ExpectedSize > 0 ? (int)item.ExpectedSize : 65536;
             using var ms = new MemoryStream(initialCap);
-            await using var net = await resp.Content.ReadAsStreamAsync(bodyCts.Token);
+            await using var net = await resp.Content.ReadAsStreamAsync(ct);
             var buf = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
             try
             {
+                // Per-read inactivity timeout ONLY (8s with 0 bytes = dead; actively streaming files NEVER get killed!)
                 while (true)
                 {
-                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(bodyCts.Token);
-                    readCts.CancelAfter(TimeSpan.FromSeconds(5));
+                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    readCts.CancelAfter(TimeSpan.FromSeconds(8));
                     int read = await net.ReadAsync(buf.AsMemory(0, StreamBufferSize), readCts.Token);
                     if (read <= 0) break;
                     ms.Write(buf, 0, read);
@@ -626,7 +661,6 @@ public class DownloadEngine
             }
 
             RecordHostSuccess(url, len, sw.Elapsed.TotalSeconds);
-            // Copy exact-sized slice only if MemoryStream over-allocated significantly
             if (rawBuf.Length == len)
                 return (rawBuf, len, url);
             var exact = new byte[len];
@@ -698,7 +732,7 @@ public class DownloadEngine
                 return true;
 
             long remaining = contentLength - firstLen;
-            int segCount = (int)Math.Clamp(remaining / (512 * 1024), 4, maxSegments);
+            int segCount = (int)Math.Clamp(remaining / (1024 * 1024), 4, maxSegments);
             long segSize = remaining / segCount;
 
             using var segCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -725,8 +759,8 @@ public class DownloadEngine
                             using var req = new HttpRequestMessage(HttpMethod.Get, attemptUrl);
                             req.Headers.Range = new RangeHeaderValue(start, end);
                             using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(segCts.Token);
-                            hdrCts.CancelAfter(TimeSpan.FromSeconds(7));
-                            using var resp = await HttpClientFactory.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
+                            hdrCts.CancelAfter(TimeSpan.FromSeconds(8));
+                            using var resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
                             if (resp.StatusCode != HttpStatusCode.PartialContent)
                                 throw new IOException($"HTTP {(int)resp.StatusCode}");
 
@@ -737,7 +771,7 @@ public class DownloadEngine
                                 while (true)
                                 {
                                     using var readCts = CancellationTokenSource.CreateLinkedTokenSource(segCts.Token);
-                                    readCts.CancelAfter(TimeSpan.FromSeconds(8));
+                                    readCts.CancelAfter(TimeSpan.FromSeconds(10));
                                     int read = await netStream.ReadAsync(buffer.AsMemory(0, StreamBufferSize), readCts.Token);
                                     if (read <= 0) break;
                                     await RandomAccess.WriteAsync(fileHandle, buffer.AsMemory(0, read), writeOffset, segCts.Token);
@@ -787,10 +821,10 @@ public class DownloadEngine
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(4));
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.Range = new RangeHeaderValue(0, RaceProbeBytes - 1);
-            using var resp = await HttpClientFactory.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            using var resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             if (resp.StatusCode != HttpStatusCode.PartialContent)
                 return null;
 
@@ -817,19 +851,22 @@ public class DownloadEngine
     private static async Task StreamLargeFileToDiskAsync(
         string url,
         string partPath,
+        long abortIfSlowerThanBytesPerSec,
         Action<long>? onBytesReceived,
         CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        hdrCts.CancelAfter(TimeSpan.FromSeconds(9));
-        using var resp = await HttpClientFactory.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
+        hdrCts.CancelAfter(TimeSpan.FromSeconds(10));
+        using var resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
         resp.EnsureSuccessStatusCode();
 
         await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
         await using var fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, StreamBufferSize, useAsync: true);
 
         var buffer = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
+        var speedSw = Stopwatch.StartNew();
+        long streamTotal = 0;
         try
         {
             while (true)
@@ -839,7 +876,16 @@ public class DownloadEngine
                 int read = await netStream.ReadAsync(buffer.AsMemory(0, StreamBufferSize), readCts.Token);
                 if (read <= 0) break;
                 await fs.WriteAsync(buffer.AsMemory(0, read), ct);
+                streamTotal += read;
                 onBytesReceived?.Invoke(read);
+
+                // Kick off throttled slow volunteer nodes (< 150 KB/s after 4s) so the backup fast mirror takes over immediately!
+                if (abortIfSlowerThanBytesPerSec > 0 && speedSw.Elapsed.TotalSeconds >= 4.0)
+                {
+                    double curRate = streamTotal / speedSw.Elapsed.TotalSeconds;
+                    if (curRate < abortIfSlowerThanBytesPerSec)
+                        throw new IOException($"Slow mirror node ({curRate / 1024.0:F0} KB/s), switching mirror");
+                }
             }
         }
         finally
