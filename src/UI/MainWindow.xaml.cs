@@ -61,6 +61,9 @@ public partial class MainWindow : Window
     private bool _isInitializing = true;
     private bool _isSyncingMcDirs = false;
     private string? _renamingMcDirPath;
+    private DailyQuote? _currentHomeQuote;
+    private int _homeQuoteSwitchCount = 0;
+    private bool _isFetchingHomeQuote = false;
     private bool _isCoreManifestLoaded = false;
     private bool _themeThumbsLoaded = false;
     private bool _mpIllustrationsLoaded = false;
@@ -187,6 +190,7 @@ public partial class MainWindow : Window
         RefreshLocalVersions();
         RefreshServersListUi();
         UpdateQuickPlayBadge();
+        ShowHomeQuote(DailyQuoteService.GetNextLocalQuote(), animate: false);
         RebuildQuickAddonPresetChips();
         UpdateQueueUiIndicators();
         UpdateMemoryTelemetry();
@@ -751,10 +755,82 @@ public partial class MainWindow : Window
         BrushStudioBackdrop.ImageSource = null;
     }
 
-    private void OnOpenFriendRoomFromHomeClick(object sender, RoutedEventArgs e)
+    private void ShowHomeQuote(DailyQuote quote, bool animate)
     {
-        NavServers.IsChecked = true;
-        if (MpTabFriendRoom != null) MpTabFriendRoom.IsChecked = true;
+        _currentHomeQuote = quote;
+        if (TxtHomeQuoteText == null || TxtHomeQuoteAuthor == null || TxtHomeQuoteTag == null) return;
+
+        void ApplyText()
+        {
+            TxtHomeQuoteText.Text = quote.Text;
+            TxtHomeQuoteAuthor.Text = $"—— {quote.Author}";
+            TxtHomeQuoteTag.Text = quote.Tag;
+        }
+
+        if (!animate || HomeQuoteContent == null)
+        {
+            ApplyText();
+            return;
+        }
+
+        var fadeOut = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(120))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fadeOut.Completed += (_, _) =>
+        {
+            ApplyText();
+            var fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            HomeQuoteContent.BeginAnimation(OpacityProperty, fadeIn);
+        };
+        HomeQuoteContent.BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    private async Task SwitchNextHomeQuoteAsync()
+    {
+        if (_isFetchingHomeQuote) return;
+        _isFetchingHomeQuote = true;
+        try
+        {
+            _homeQuoteSwitchCount++;
+            DailyQuote? next = null;
+            // Every 3rd click gently sprinkles a fresh online Hitokoto quote (non-blocking 3.2s cap, instant local fallback)
+            if (_homeQuoteSwitchCount % 3 == 0)
+                next = await DailyQuoteService.TryFetchOnlineHitokotoAsync();
+            next ??= DailyQuoteService.GetNextLocalQuote();
+            ShowHomeQuote(next, animate: true);
+        }
+        finally
+        {
+            _isFetchingHomeQuote = false;
+        }
+    }
+
+    private async void OnNextHomeQuoteClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        await SwitchNextHomeQuoteAsync();
+    }
+
+    private async void OnNextHomeQuoteButtonClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        await SwitchNextHomeQuoteAsync();
+    }
+
+    private void OnCopyHomeQuoteClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (_currentHomeQuote == null) return;
+        try
+        {
+            Clipboard.SetText($"「{_currentHomeQuote.Text}」—— {_currentHomeQuote.Author}");
+            ShowToast("已复制名言到剪贴板");
+        }
+        catch { }
     }
 
     private void UpdateTopNavGlidePill(bool instant = false)
@@ -1222,8 +1298,6 @@ public partial class MainWindow : Window
             UpdateMemoryTelemetry();
         }
     }
-
-    private void OnHomeOpenFolderClick(object sender, RoutedEventArgs e) => OpenFolderInExplorer(GetSelectedVersion()?.GameDirectory ?? _config.MinecraftDirectory);
 
     private void SyncMcDirDisplayUi()
     {

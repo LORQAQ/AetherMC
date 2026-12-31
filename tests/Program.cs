@@ -903,5 +903,23 @@ await RunTest("AppConfig Multi-Minecraft Directory List Management", () =>
     return Task.CompletedTask;
 });
 
+// 34. DailyQuoteService non-repeating shuffle bag & curated quote integrity
+await RunTest("DailyQuoteService non-repeating shuffle bag & curated quotes", () =>
+{
+    Assert(DailyQuoteService.BuiltInCount >= 35, $"Expected >=35 quotes, got {DailyQuoteService.BuiltInCount}");
+    var seen = new HashSet<string>();
+    DailyQuote? prev = null;
+    for (int i = 0; i < DailyQuoteService.BuiltInCount; i++)
+    {
+        var q = DailyQuoteService.GetNextLocalQuote();
+        Assert(!string.IsNullOrWhiteSpace(q.Text) && !string.IsNullOrWhiteSpace(q.Author) && !string.IsNullOrWhiteSpace(q.Tag), "Empty quote fields");
+        Assert(prev == null || q.Text != prev.Text, "Back-to-back duplicate quote");
+        seen.Add(q.Text);
+        prev = q;
+    }
+    Assert(seen.Count == DailyQuoteService.BuiltInCount, $"Shuffle bag should visit all {DailyQuoteService.BuiltInCount} unique quotes once per cycle (saw {seen.Count})");
+    return Task.CompletedTask;
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

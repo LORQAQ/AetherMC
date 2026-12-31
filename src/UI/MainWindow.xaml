@@ -334,31 +334,59 @@
                             </Border>
                         </Grid>
 
-                        <!-- RIGHT: PURE UNOBSTRUCTED SCENIC VIEWPORT + MINIMAL FLOATING CORNER DOCK -->
+                        <!-- RIGHT: PURE UNOBSTRUCTED SCENIC VIEWPORT + FLOATING DAILY QUOTE CAPSULE -->
                         <Grid Grid.Column="1" Margin="24,0,0,0">
-                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                    Background="{DynamicResource TopNavCapsuleBrush}" BorderBrush="{DynamicResource CardHairlineBrush}" BorderThickness="1"
-                                    CornerRadius="15" Padding="5,4">
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource GhostIconButton}" Padding="11,6" Click="OnOpenFriendRoomFromHomeClick">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconWifi}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
-                                            <TextBlock Text="好友联机" FontSize="12"/>
-                                        </StackPanel>
+                            <Border x:Name="HomeQuoteCard" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                    MinWidth="248" MaxWidth="448" Cursor="Hand"
+                                    CornerRadius="16" Padding="15,11,11,11" BorderThickness="1"
+                                    ToolTip="左键换一句 · 右键复制"
+                                    MouseLeftButtonUp="OnNextHomeQuoteClick"
+                                    MouseRightButtonUp="OnCopyHomeQuoteClick">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource TopNavCapsuleBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource CardHairlineBrush}"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0" Width="3" CornerRadius="1.5" Background="{DynamicResource AccentBrush}" Margin="0,2,12,2"/>
+
+                                    <StackPanel x:Name="HomeQuoteContent" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <TextBlock x:Name="TxtHomeQuoteText" Text="我们皆是星尘，也是宇宙认识自身的方式。"
+                                                   FontSize="13" LineHeight="19.5" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <Grid Margin="0,5,0,0">
+                                            <Border HorizontalAlignment="Left" Background="{DynamicResource AccentSoftBrush}" CornerRadius="5" Padding="6,1" VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtHomeQuoteTag" Text="名言" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                            </Border>
+                                            <TextBlock x:Name="TxtHomeQuoteAuthor" Text="—— 卡尔·萨根"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                       FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                                                       Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <Button x:Name="BtnNextHomeQuote" Grid.Column="2" VerticalAlignment="Center"
+                                            Style="{StaticResource GhostIconButton}" Padding="7" ToolTip="换一句"
+                                            Click="OnNextHomeQuoteButtonClick">
+                                        <Viewbox Width="13" Height="13">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="{StaticResource IconRefresh}" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
                                     </Button>
-                                    <Button Style="{StaticResource GhostIconButton}" Padding="11,6" Click="OnOpenUniversalImportClick">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconPackage}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.9" StrokeLineJoin="Round"/></Canvas></Viewbox>
-                                            <TextBlock Text="导入整合包" FontSize="12"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Style="{StaticResource GhostIconButton}" Padding="11,6" Click="OnHomeOpenFolderClick">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconFolder}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.9" StrokeLineJoin="Round"/></Canvas></Viewbox>
-                                            <TextBlock Text="游戏目录" FontSize="12"/>
-                                        </StackPanel>
-                                    </Button>
-                                </StackPanel>
+                                </Grid>
                             </Border>
                         </Grid>
                     </Grid>
