@@ -309,9 +309,10 @@ public class DownloadEngine
                 await DownloadSingleInternalAsync(
                     entry.Item,
                     enableChunked,
-                    isInsideBatch: true,
+                    isInsideBatch: totalFiles > 6,
+                    batchTotalCount: totalFiles,
                     batchIndex: entry.Index,
-                    chunkGate: chunkGate,
+                    chunkGate: totalFiles > 6 ? chunkGate : null,
                     bytesDelta =>
                     {
                         Interlocked.Add(ref downloadedBytes, bytesDelta);
@@ -349,13 +350,14 @@ public class DownloadEngine
         Action<long>? onBytesReceived = null,
         CancellationToken ct = default)
     {
-        return DownloadSingleInternalAsync(item, enableChunked, isInsideBatch: false, batchIndex: -1, chunkGate: null, onBytesReceived, null, null, ct);
+        return DownloadSingleInternalAsync(item, enableChunked, isInsideBatch: false, batchTotalCount: 1, batchIndex: -1, chunkGate: null, onBytesReceived, null, null, ct);
     }
 
     private static async Task DownloadSingleInternalAsync(
         DownloadItem item,
         bool enableChunked,
         bool isInsideBatch,
+        int batchTotalCount,
         int batchIndex,
         SemaphoreSlim? chunkGate,
         Action<long>? onBytesReceived,
@@ -444,10 +446,11 @@ public class DownloadEngine
                     try
                     {
                         bool hasAlternateMirror = passUrls.Count > 1 && pass < 3;
+                        long slowFloor = !hasAlternateMirror ? 0 : (batchTotalCount <= 80 ? 450 * 1024 : 160 * 1024);
                         await StreamLargeFileToDiskAsync(
                             url,
                             partPath,
-                            abortIfSlowerThanBytesPerSec: hasAlternateMirror ? 150 * 1024 : 0,
+                            abortIfSlowerThanBytesPerSec: slowFloor,
                             delta =>
                             {
                                 fileBytes += delta;
@@ -505,7 +508,7 @@ public class DownloadEngine
         CancellationToken ct)
     {
         Exception? lastErr = null;
-        int hedgeDelayMs = item.ExpectedSize < 256 * 1024 ? 2200 : 4000;
+        int hedgeDelayMs = item.ExpectedSize < 256 * 1024 ? 2000 : 2600;
 
         for (int attempt = 0; attempt < 3; attempt++)
         {
@@ -879,8 +882,8 @@ public class DownloadEngine
                 streamTotal += read;
                 onBytesReceived?.Invoke(read);
 
-                // Kick off throttled slow volunteer nodes (< 150 KB/s after 4s) so the backup fast mirror takes over immediately!
-                if (abortIfSlowerThanBytesPerSec > 0 && speedSw.Elapsed.TotalSeconds >= 4.0)
+                // Kick off throttled slow mirror nodes after 3s so the backup fast mirror takes over immediately!
+                if (abortIfSlowerThanBytesPerSec > 0 && speedSw.Elapsed.TotalSeconds >= 3.0)
                 {
                     double curRate = streamTotal / speedSw.Elapsed.TotalSeconds;
                     if (curRate < abortIfSlowerThanBytesPerSec)
