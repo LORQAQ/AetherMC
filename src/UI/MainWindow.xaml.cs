@@ -112,6 +112,13 @@ public partial class MainWindow : Window
             OptimizationService.TrimLauncherMemory();
             UpdateMemoryTelemetry();
         };
+        _queue.TaskCanceled += task =>
+        {
+            UpdateQueueUiIndicators();
+            UpdateCacheSizeLabel();
+            RefreshLocalVersions();
+            ShowToast($"已取消「{task.Title}」并清理已下载文件");
+        };
         _queue.TaskFailed += (task, ex) =>
         {
             UpdateQueueUiIndicators();
@@ -2128,29 +2135,47 @@ public partial class MainWindow : Window
 
         _queue.Enqueue(taskTitle, async (progress, ct) =>
         {
-            var installedId = await _installer.InstallGameAsync(
-                _config.MinecraftDirectory, entry.Id, loader, loaderOpt, customName,
-                _config.MaxDownloadConcurrency, _config.EnableChunkedDownload, javaExe, progress, ct);
+            var mcDirSnapshot = _config.MinecraftDirectory;
+            var plannedId = !string.IsNullOrWhiteSpace(customName)
+                ? GameInstallerService.SanitizeFolderName(customName)
+                : loader == ModLoaderType.Vanilla
+                    ? entry.Id
+                    : GameInstallerService.SanitizeFolderName($"{entry.Id}-{loader}-{loaderOpt?.Version ?? "latest"}");
+            var plannedDir = Path.Combine(mcDirSnapshot, "versions", plannedId);
+            bool existedBefore = Directory.Exists(plannedDir);
 
-            int addonFiles = 0;
-            List<string> skipped = new();
-            if (addonsSnapshot.Count > 0)
+            try
             {
-                (addonFiles, skipped) = await _modrinth.InstallBundledAddonsAsync(
-                    _config.MinecraftDirectory, installedId, entry.Id, loader, addonsSnapshot,
-                    _config.MaxDownloadConcurrency, _config.EnableChunkedDownload, progress, ct);
+                var installedId = await _installer.InstallGameAsync(
+                    mcDirSnapshot, entry.Id, loader, loaderOpt, customName,
+                    _config.MaxDownloadConcurrency, _config.EnableChunkedDownload, javaExe, progress, ct);
+
+                int addonFiles = 0;
+                List<string> skipped = new();
+                if (addonsSnapshot.Count > 0)
+                {
+                    (addonFiles, skipped) = await _modrinth.InstallBundledAddonsAsync(
+                        mcDirSnapshot, installedId, entry.Id, loader, addonsSnapshot,
+                        _config.MaxDownloadConcurrency, _config.EnableChunkedDownload, progress, ct);
+                }
+
+                Dispatcher.Invoke(() =>
+                {
+                    _config.SelectedVersionId = installedId;
+                    _storage.SaveConfig(_config);
+                    RefreshLocalVersions();
+                    if (skipped.Count > 0)
+                        MessageBox.Show($"「{installedId}」已完成（附带安装 {addonFiles} 个文件）。\n未匹配已跳过：\n" + string.Join("\n", skipped), "安装完成", MessageBoxButton.OK, MessageBoxImage.Information);
+                    else
+                        ShowToast(addonFiles > 0 ? $"{installedId} 及 {addonFiles} 个附加文件完成" : $"{installedId} 安装完成");
+                });
             }
-
-            Dispatcher.Invoke(() =>
+            catch (OperationCanceledException)
             {
-                _config.SelectedVersionId = installedId;
-                _storage.SaveConfig(_config);
-                RefreshLocalVersions();
-                if (skipped.Count > 0)
-                    MessageBox.Show($"「{installedId}」已完成（附带安装 {addonFiles} 个文件）。\n未匹配已跳过：\n" + string.Join("\n", skipped), "安装完成", MessageBoxButton.OK, MessageBoxImage.Information);
-                else
-                    ShowToast(addonFiles > 0 ? $"{installedId} 及 {addonFiles} 个附加文件完成" : $"{installedId} 安装完成");
-            });
+                if (!existedBefore)
+                    DownloadEngine.TryDeleteDirectoryQuietly(plannedDir);
+                throw;
+            }
         });
 
         ShowToast($"已加入队列：{customName}");
@@ -2266,10 +2291,19 @@ public partial class MainWindow : Window
                 string id;
                 if (isCf)
                 {
-                    var zipPath = await _curseForge.DownloadCurseForgeArchiveToCacheAsync(dlg.SelectedVersionToInstall, progress, ct);
-                    var info = _packageImporter.InspectArchive(zipPath);
-                    var r = await _packageImporter.ImportAsync(info, _config.MinecraftDirectory, dlg.CustomModpackInstanceName ?? project.Title, null, true, true, _config.MaxDownloadConcurrency, _config.EnableChunkedDownload, java?.JavaExePath, progress, ct);
-                    id = r.InstalledVersionId;
+                    string? cfZipPath = null;
+                    try
+                    {
+                        cfZipPath = await _curseForge.DownloadCurseForgeArchiveToCacheAsync(dlg.SelectedVersionToInstall, progress, ct);
+                        var info = _packageImporter.InspectArchive(cfZipPath);
+                        var r = await _packageImporter.ImportAsync(info, _config.MinecraftDirectory, dlg.CustomModpackInstanceName ?? project.Title, null, true, true, _config.MaxDownloadConcurrency, _config.EnableChunkedDownload, java?.JavaExePath, progress, ct);
+                        id = r.InstalledVersionId;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        DownloadEngine.TryDeleteQuietly(cfZipPath);
+                        throw;
+                    }
                 }
                 else
                 {

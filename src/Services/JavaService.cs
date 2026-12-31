@@ -280,110 +280,122 @@ public class JavaService
     {
         string targetDir = Path.Combine(_storage.RuntimesDirectory, $"temurin-{featureVersion}");
         string zipPath = Path.Combine(_storage.CacheDirectory, $"temurin-{featureVersion}-win-x64.zip");
+        bool targetDirExistedBefore = Directory.Exists(targetDir);
 
-        progress?.Report(new DownloadProgressSnapshot
+        try
         {
-            TaskName = $"安装便携版 Java {featureVersion}",
-            CurrentStage = $"正在匹配国内镜像下载 Java {featureVersion} (x64 JRE)...",
-            Percent = 4
-        });
-
-        var candidateUrls = new List<string>();
-        bool isZh = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-
-        if (isZh)
-        {
-            // Discover latest zip directly from Tsinghua TUNA / USTC domestic Adoptium mirrors (~10-50 MB/s in China!)
-            string[] mirrorDirs =
-            [
-                $"https://mirrors.tuna.tsinghua.edu.cn/Adoptium/{featureVersion}/jre/x64/windows/",
-                $"https://mirrors.ustc.edu.cn/adoptium/releases/temurin{featureVersion}-binaries/jre/x64/windows/"
-            ];
-            foreach (var dirUrl in mirrorDirs)
-            {
-                try
-                {
-                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    cts.CancelAfter(TimeSpan.FromSeconds(5));
-                    var html = await HttpClientFactory.Client.GetStringAsync(dirUrl, cts.Token);
-                    var matches = Regex.Matches(html, @"href=""([^""]*hotspot[^""]*\.zip)""", RegexOptions.IgnoreCase);
-                    if (matches.Count > 0)
-                    {
-                        var fileHref = matches[^1].Groups[1].Value;
-                        var fullUrl = fileHref.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                            ? fileHref
-                            : dirUrl.TrimEnd('/') + "/" + fileHref.TrimStart('/');
-                        candidateUrls.Add(fullUrl);
-                    }
-                }
-                catch { }
-            }
-        }
-
-        // Official Adoptium v3 API fallback
-        candidateUrls.Add($"https://api.adoptium.net/v3/binary/latest/{featureVersion}/ga/windows/x64/jre/hotspot/normal/eclipse?project=jdk");
-
-        progress?.Report(new DownloadProgressSnapshot
-        {
-            TaskName = $"安装便携版 Java {featureVersion}",
-            CurrentStage = candidateUrls.Count > 1
-                ? $"正在通过国内清华镜像高速下载 Java {featureVersion}..."
-                : $"正在高速下载 Eclipse Temurin Java {featureVersion}...",
-            Percent = 8
-        });
-
-        var item = new DownloadItem
-        {
-            DisplayName = $"Eclipse Temurin Java {featureVersion}",
-            CandidateUrls = candidateUrls,
-            DestinationPath = zipPath
-        };
-
-        long received = 0;
-        var sw = Stopwatch.StartNew();
-        await _downloader.DownloadSingleAsync(item, enableChunked: true, delta =>
-        {
-            long cur = Interlocked.Add(ref received, delta);
-            double speed = cur * 1000.0 / Math.Max(1, sw.ElapsedMilliseconds);
             progress?.Report(new DownloadProgressSnapshot
             {
                 TaskName = $"安装便携版 Java {featureVersion}",
-                CurrentStage = $"正在下载 Java {featureVersion} ({cur / (1024.0 * 1024.0):F1} MB)...",
-                DownloadedBytes = cur,
-                BytesPerSecond = speed,
-                Percent = Math.Min(85, 5 + (cur / (1024.0 * 1024.0)) * 1.4)
+                CurrentStage = $"正在匹配国内镜像下载 Java {featureVersion} (x64 JRE)...",
+                Percent = 4
             });
-        }, ct);
 
-        progress?.Report(new DownloadProgressSnapshot
+            var candidateUrls = new List<string>();
+            bool isZh = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
+            if (isZh)
+            {
+                // Discover latest zip directly from Tsinghua TUNA / USTC domestic Adoptium mirrors (~10-50 MB/s in China!)
+                string[] mirrorDirs =
+                [
+                    $"https://mirrors.tuna.tsinghua.edu.cn/Adoptium/{featureVersion}/jre/x64/windows/",
+                    $"https://mirrors.ustc.edu.cn/adoptium/releases/temurin{featureVersion}-binaries/jre/x64/windows/"
+                ];
+                foreach (var dirUrl in mirrorDirs)
+                {
+                    try
+                    {
+                        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        cts.CancelAfter(TimeSpan.FromSeconds(5));
+                        var html = await HttpClientFactory.Client.GetStringAsync(dirUrl, cts.Token);
+                        var matches = Regex.Matches(html, @"href=""([^""]*hotspot[^""]*\.zip)""", RegexOptions.IgnoreCase);
+                        if (matches.Count > 0)
+                        {
+                            var fileHref = matches[^1].Groups[1].Value;
+                            var fullUrl = fileHref.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                                ? fileHref
+                                : dirUrl.TrimEnd('/') + "/" + fileHref.TrimStart('/');
+                            candidateUrls.Add(fullUrl);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            // Official Adoptium v3 API fallback
+            candidateUrls.Add($"https://api.adoptium.net/v3/binary/latest/{featureVersion}/ga/windows/x64/jre/hotspot/normal/eclipse?project=jdk");
+
+            progress?.Report(new DownloadProgressSnapshot
+            {
+                TaskName = $"安装便携版 Java {featureVersion}",
+                CurrentStage = candidateUrls.Count > 1
+                    ? $"正在通过国内清华镜像高速下载 Java {featureVersion}..."
+                    : $"正在高速下载 Eclipse Temurin Java {featureVersion}...",
+                Percent = 8
+            });
+
+            var item = new DownloadItem
+            {
+                DisplayName = $"Eclipse Temurin Java {featureVersion}",
+                CandidateUrls = candidateUrls,
+                DestinationPath = zipPath
+            };
+
+            long received = 0;
+            var sw = Stopwatch.StartNew();
+            await _downloader.DownloadSingleAsync(item, enableChunked: true, delta =>
+            {
+                long cur = Interlocked.Add(ref received, delta);
+                double speed = cur * 1000.0 / Math.Max(1, sw.ElapsedMilliseconds);
+                progress?.Report(new DownloadProgressSnapshot
+                {
+                    TaskName = $"安装便携版 Java {featureVersion}",
+                    CurrentStage = $"正在下载 Java {featureVersion} ({cur / (1024.0 * 1024.0):F1} MB)...",
+                    DownloadedBytes = cur,
+                    BytesPerSecond = speed,
+                    Percent = Math.Min(85, 5 + (cur / (1024.0 * 1024.0)) * 1.4)
+                });
+            }, ct);
+
+            progress?.Report(new DownloadProgressSnapshot
+            {
+                TaskName = $"安装便携版 Java {featureVersion}",
+                CurrentStage = $"正在解压 Java {featureVersion} 到便携目录...",
+                Percent = 90
+            });
+
+            if (Directory.Exists(targetDir))
+                Directory.Delete(targetDir, recursive: true);
+            Directory.CreateDirectory(targetDir);
+
+            await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, targetDir, overwriteFiles: true), ct);
+            DownloadEngine.TryDeleteQuietly(zipPath);
+
+            // Locate extracted java.exe
+            var javaExe = Directory.EnumerateFiles(targetDir, "java.exe", SearchOption.AllDirectories).FirstOrDefault()
+                          ?? throw new FileNotFoundException($"解压后未找到 java.exe: {targetDir}");
+
+            var runtime = await ProbeJavaExecutableAsync(javaExe, ct)
+                          ?? throw new InvalidOperationException("已解压的 Java 无法正常运行。");
+            runtime.SourceTag = "启动器内置便携版";
+
+            progress?.Report(new DownloadProgressSnapshot
+            {
+                TaskName = $"安装便携版 Java {featureVersion}",
+                CurrentStage = $"Java {runtime.FullVersion} 安装完成！",
+                Percent = 100
+            });
+
+            return runtime;
+        }
+        catch (OperationCanceledException)
         {
-            TaskName = $"安装便携版 Java {featureVersion}",
-            CurrentStage = $"正在解压 Java {featureVersion} 到便携目录...",
-            Percent = 90
-        });
-
-        if (Directory.Exists(targetDir))
-            Directory.Delete(targetDir, recursive: true);
-        Directory.CreateDirectory(targetDir);
-
-        await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, targetDir, overwriteFiles: true), ct);
-        try { File.Delete(zipPath); } catch { }
-
-        // Locate extracted java.exe
-        var javaExe = Directory.EnumerateFiles(targetDir, "java.exe", SearchOption.AllDirectories).FirstOrDefault()
-                      ?? throw new FileNotFoundException($"解压后未找到 java.exe: {targetDir}");
-
-        var runtime = await ProbeJavaExecutableAsync(javaExe, ct)
-                      ?? throw new InvalidOperationException("已解压的 Java 无法正常运行。");
-        runtime.SourceTag = "启动器内置便携版";
-
-        progress?.Report(new DownloadProgressSnapshot
-        {
-            TaskName = $"安装便携版 Java {featureVersion}",
-            CurrentStage = $"Java {runtime.FullVersion} 安装完成！",
-            Percent = 100
-        });
-
-        return runtime;
+            DownloadEngine.TryDeleteQuietly(zipPath);
+            DownloadEngine.TryDeleteQuietly(zipPath + ".aether.part");
+            if (!targetDirExistedBefore)
+                DownloadEngine.TryDeleteDirectoryQuietly(targetDir);
+            throw;
+        }
     }
 }

@@ -393,36 +393,45 @@ public class ModrinthService
     {
         var file = version.PrimaryFile ?? throw new InvalidOperationException("该整合包版本没有可下载的 .mrpack 文件");
         var mrpackPath = Path.Combine(_storage.CacheDirectory, GameInstallerService.SanitizeFolderName(file.Filename));
+        bool mrpackExistedBefore = File.Exists(mrpackPath);
 
-        progress?.Report(new DownloadProgressSnapshot
+        try
         {
-            TaskName = $"安装整合包 {customPackName ?? version.Name}",
-            CurrentStage = $"正在下载整合包清单 {file.Filename}...",
-            Percent = 5
-        });
+            progress?.Report(new DownloadProgressSnapshot
+            {
+                TaskName = $"安装整合包 {customPackName ?? version.Name}",
+                CurrentStage = $"正在下载整合包清单 {file.Filename}...",
+                Percent = 5
+            });
 
-        file.Hashes.TryGetValue("sha1", out var sha1);
-        file.Hashes.TryGetValue("sha512", out var sha512);
+            file.Hashes.TryGetValue("sha1", out var sha1);
+            file.Hashes.TryGetValue("sha512", out var sha512);
 
-        await _downloader.DownloadSingleAsync(new DownloadItem
+            await _downloader.DownloadSingleAsync(new DownloadItem
+            {
+                DisplayName = file.Filename,
+                CandidateUrls = MirrorService.BuildModrinthCdnUrls(file.Url),
+                DestinationPath = mrpackPath,
+                ExpectedSha1 = sha1,
+                ExpectedSha512 = sha512,
+                ExpectedSize = file.Size
+            }, enableChunked, null, ct);
+
+            return await InstallModpackFromFileAsync(
+                mrpackPath,
+                mcDir,
+                customPackName,
+                maxConcurrency,
+                enableChunked,
+                javaExePathForProcessors,
+                progress,
+                ct);
+        }
+        catch (OperationCanceledException)
         {
-            DisplayName = file.Filename,
-            CandidateUrls = MirrorService.BuildModrinthCdnUrls(file.Url),
-            DestinationPath = mrpackPath,
-            ExpectedSha1 = sha1,
-            ExpectedSha512 = sha512,
-            ExpectedSize = file.Size
-        }, enableChunked, null, ct);
-
-        return await InstallModpackFromFileAsync(
-            mrpackPath,
-            mcDir,
-            customPackName,
-            maxConcurrency,
-            enableChunked,
-            javaExePathForProcessors,
-            progress,
-            ct);
+            if (!mrpackExistedBefore) DownloadEngine.TryDeleteQuietly(mrpackPath);
+            throw;
+        }
     }
 
     public async Task<string> InstallModpackFromFileAsync(
@@ -455,111 +464,122 @@ public class ModrinthService
         var (loader, loaderVer) = ResolveMrpackLoader(index.Dependencies);
         var instanceName = GameInstallerService.SanitizeFolderName(
             !string.IsNullOrWhiteSpace(customPackName) ? customPackName : index.Name);
+        var plannedInstanceDir = Path.Combine(mcDir, "versions", instanceName);
+        bool instanceExistedBefore = Directory.Exists(plannedInstanceDir);
 
-        // 1. Install base MC + Mod Loader into dedicated isolated version directory
-        var loaderOpt = loader == ModLoaderType.Vanilla
-            ? null
-            : new LoaderVersionOption { Version = loaderVer!, DisplayText = loaderVer! };
-
-        var installedId = await _installer.InstallGameAsync(
-            mcDir,
-            mcVersion,
-            loader,
-            loaderOpt,
-            instanceName,
-            maxConcurrency,
-            enableChunked,
-            javaExePathForProcessors,
-            progress,
-            ct);
-
-        var instanceDir = Path.Combine(mcDir, "versions", installedId);
-        // Force version isolation ON for modpacks!
-        var verCfg = VersionService.LoadVersionCustomConfig(instanceDir);
-        verCfg.IsolateOverride = true;
-        verCfg.Notes = $"整合包: {index.Name} ({index.VersionId})";
-        VersionService.SaveVersionCustomConfig(instanceDir, verCfg);
-
-        // 2. Download all client files from mrpack
-        var downloads = new List<DownloadItem>();
-        var fullInstanceDir = Path.GetFullPath(instanceDir);
-
-        foreach (var f in index.Files)
+        try
         {
-            if (string.Equals(f.Env?.Client, "unsupported", StringComparison.OrdinalIgnoreCase))
-                continue;
+            // 1. Install base MC + Mod Loader into dedicated isolated version directory
+            var loaderOpt = loader == ModLoaderType.Vanilla
+                ? null
+                : new LoaderVersionOption { Version = loaderVer!, DisplayText = loaderVer! };
 
-            var destPath = Path.GetFullPath(Path.Combine(fullInstanceDir, f.Path.Replace('/', Path.DirectorySeparatorChar)));
-            // Prevent Zip Slip path traversal
-            if (!destPath.StartsWith(fullInstanceDir, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            f.Hashes.TryGetValue("sha1", out var sha1);
-            f.Hashes.TryGetValue("sha512", out var sha512);
-            var mrUrls = new List<string>();
-            foreach (var rawU in f.Downloads)
-            {
-                foreach (var expanded in MirrorService.BuildModrinthCdnUrls(rawU))
-                    if (!mrUrls.Contains(expanded, StringComparer.OrdinalIgnoreCase)) mrUrls.Add(expanded);
-            }
-            downloads.Add(new DownloadItem
-            {
-                DisplayName = Path.GetFileName(destPath),
-                CandidateUrls = mrUrls,
-                DestinationPath = destPath,
-                ExpectedSha1 = sha1,
-                ExpectedSha512 = sha512,
-                ExpectedSize = f.FileSize
-            });
-        }
-
-        if (downloads.Count > 0)
-        {
-            await _downloader.DownloadBatchAsync(
-                $"下载整合包模组 ({index.Name})",
-                downloads,
+            var installedId = await _installer.InstallGameAsync(
+                mcDir,
+                mcVersion,
+                loader,
+                loaderOpt,
+                instanceName,
                 maxConcurrency,
                 enableChunked,
+                javaExePathForProcessors,
                 progress,
                 ct);
-        }
 
-        // 3. Extract overrides/ and client-overrides/
-        progress?.Report(new DownloadProgressSnapshot
-        {
-            TaskName = $"安装整合包 {index.Name}",
-            CurrentStage = "正在解压整合包配置文件 (overrides)...",
-            Percent = 95
-        });
+            var instanceDir = Path.Combine(mcDir, "versions", installedId);
+            // Force version isolation ON for modpacks!
+            var verCfg = VersionService.LoadVersionCustomConfig(instanceDir);
+            verCfg.IsolateOverride = true;
+            verCfg.Notes = $"整合包: {index.Name} ({index.VersionId})";
+            VersionService.SaveVersionCustomConfig(instanceDir, verCfg);
 
-        await Task.Run(() =>
-        {
-            foreach (var prefix in new[] { "overrides/", "client-overrides/" })
+            // 2. Download all client files from mrpack
+            var downloads = new List<DownloadItem>();
+            var fullInstanceDir = Path.GetFullPath(instanceDir);
+
+            foreach (var f in index.Files)
             {
-                foreach (var entry in zip.Entries)
+                if (string.Equals(f.Env?.Client, "unsupported", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var destPath = Path.GetFullPath(Path.Combine(fullInstanceDir, f.Path.Replace('/', Path.DirectorySeparatorChar)));
+                // Prevent Zip Slip path traversal
+                if (!destPath.StartsWith(fullInstanceDir, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                f.Hashes.TryGetValue("sha1", out var sha1);
+                f.Hashes.TryGetValue("sha512", out var sha512);
+                var mrUrls = new List<string>();
+                foreach (var rawU in f.Downloads)
                 {
-                    if (!entry.FullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || entry.FullName.EndsWith('/'))
-                        continue;
-
-                    var rel = entry.FullName[prefix.Length..];
-                    var dest = Path.GetFullPath(Path.Combine(fullInstanceDir, rel.Replace('/', Path.DirectorySeparatorChar)));
-                    if (!dest.StartsWith(fullInstanceDir, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                    entry.ExtractToFile(dest, overwrite: true);
+                    foreach (var expanded in MirrorService.BuildModrinthCdnUrls(rawU))
+                        if (!mrUrls.Contains(expanded, StringComparer.OrdinalIgnoreCase)) mrUrls.Add(expanded);
                 }
+                downloads.Add(new DownloadItem
+                {
+                    DisplayName = Path.GetFileName(destPath),
+                    CandidateUrls = mrUrls,
+                    DestinationPath = destPath,
+                    ExpectedSha1 = sha1,
+                    ExpectedSha512 = sha512,
+                    ExpectedSize = f.FileSize
+                });
             }
-        }, ct);
 
-        progress?.Report(new DownloadProgressSnapshot
+            if (downloads.Count > 0)
+            {
+                await _downloader.DownloadBatchAsync(
+                    $"下载整合包模组 ({index.Name})",
+                    downloads,
+                    maxConcurrency,
+                    enableChunked,
+                    progress,
+                    ct);
+            }
+
+            // 3. Extract overrides/ and client-overrides/
+            progress?.Report(new DownloadProgressSnapshot
+            {
+                TaskName = $"安装整合包 {index.Name}",
+                CurrentStage = "正在解压整合包配置文件 (overrides)...",
+                Percent = 95
+            });
+
+            await Task.Run(() =>
+            {
+                foreach (var prefix in new[] { "overrides/", "client-overrides/" })
+                {
+                    foreach (var entry in zip.Entries)
+                    {
+                        if (!entry.FullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || entry.FullName.EndsWith('/'))
+                            continue;
+
+                        var rel = entry.FullName[prefix.Length..];
+                        var dest = Path.GetFullPath(Path.Combine(fullInstanceDir, rel.Replace('/', Path.DirectorySeparatorChar)));
+                        if (!dest.StartsWith(fullInstanceDir, StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                        entry.ExtractToFile(dest, overwrite: true);
+                    }
+                }
+            }, ct);
+
+            progress?.Report(new DownloadProgressSnapshot
+            {
+                TaskName = $"安装整合包 {index.Name}",
+                CurrentStage = $"整合包 {installedId} 安装完成！",
+                Percent = 100
+            });
+
+            return installedId;
+        }
+        catch (OperationCanceledException)
         {
-            TaskName = $"安装整合包 {index.Name}",
-            CurrentStage = $"整合包 {installedId} 安装完成！",
-            Percent = 100
-        });
-
-        return installedId;
+            if (!instanceExistedBefore)
+                DownloadEngine.TryDeleteDirectoryQuietly(plannedInstanceDir);
+            throw;
+        }
     }
 
     public static (ModLoaderType Loader, string? Version) ResolveMrpackLoader(Dictionary<string, string> deps)

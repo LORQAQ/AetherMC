@@ -35,7 +35,7 @@ public class MirrorService
     {
         var targets = new (MirrorSourceMode Mode, string Name, string Url)[]
         {
-            (MirrorSourceMode.BmclApi, "BMCLAPI 国内高速镜像", $"{BmclBase}/mc/game/version_manifest_v2.json"),
+            (MirrorSourceMode.BmclApi, "BMCLAPI 镜像", $"{BmclBase}/mc/game/version_manifest_v2.json"),
             (MirrorSourceMode.Official, "Mojang 官方源", "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")
         };
 
@@ -45,19 +45,16 @@ public class MirrorService
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(TimeSpan.FromSeconds(5));
-                using var req = new HttpRequestMessage(HttpMethod.Head, t.Url);
-                using var resp = await HttpClientFactory.Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
-                if (!resp.IsSuccessStatusCode)
-                {
-                    // Some mirrors disallow HEAD on certain routes; fallback to ranged GET
-                    using var req2 = new HttpRequestMessage(HttpMethod.Get, t.Url);
-                    req2.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 64);
-                    using var resp2 = await HttpClientFactory.Client.SendAsync(req2, HttpCompletionOption.ResponseHeadersRead, cts.Token);
-                    resp2.EnsureSuccessStatusCode();
-                }
+                cts.CancelAfter(TimeSpan.FromSeconds(6));
+                // Download actual manifest payload (~100 KB) to measure genuine transfer throughput, not just a 0-byte HEAD!
+                using var req = new HttpRequestMessage(HttpMethod.Get, t.Url);
+                using var resp = await HttpClientFactory.Client.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token);
+                resp.EnsureSuccessStatusCode();
+                var payload = await resp.Content.ReadAsByteArrayAsync(cts.Token);
                 sw.Stop();
-                return new MirrorPingResult { Mode = t.Mode, Name = t.Name, LatencyMs = (int)sw.ElapsedMilliseconds };
+                if (payload.Length < 1024)
+                    return new MirrorPingResult { Mode = t.Mode, Name = t.Name, LatencyMs = -1 };
+                return new MirrorPingResult { Mode = t.Mode, Name = t.Name, LatencyMs = Math.Max(1, (int)sw.ElapsedMilliseconds) };
             }
             catch
             {
@@ -68,22 +65,11 @@ public class MirrorService
         var results = (await Task.WhenAll(tasks)).ToList();
         _lastPingResults = results;
 
-        // In China, BMCLAPI redirects bulk assets/libraries to domestic CDN nodes even if a single JSON manifest HEAD has slightly higher RTT.
-        // Prefer BMCLAPI automatically whenever it is reachable and responsive (< 3500 ms), with Official always kept as instant per-file fallback!
-        var bmcl = results.FirstOrDefault(r => r.Mode == MirrorSourceMode.BmclApi);
-        var official = results.FirstOrDefault(r => r.Mode == MirrorSourceMode.Official);
-        bool isChineseLocale = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-
-        if (isChineseLocale && bmcl != null && bmcl.IsReachable && bmcl.LatencyMs < 3500)
-        {
-            _resolvedFastestMode = MirrorSourceMode.BmclApi;
-        }
-        else
-        {
-            var fastest = results.Where(r => r.IsReachable).OrderBy(r => r.LatencyMs).FirstOrDefault();
-            if (fastest != null)
-                _resolvedFastestMode = fastest.Mode;
-        }
+        // Always pick the genuinely fastest reachable source measured on THIS user's real network!
+        // (DownloadEngine additionally races both sources dynamically during downloads.)
+        var fastest = results.Where(r => r.IsReachable).OrderBy(r => r.LatencyMs).FirstOrDefault();
+        if (fastest != null)
+            _resolvedFastestMode = fastest.Mode;
         return results;
     }
 

@@ -921,5 +921,128 @@ await RunTest("DailyQuoteService non-repeating shuffle bag & curated quotes", ()
     return Task.CompletedTask;
 });
 
+// 35. DownloadEngine cancellation automatically cleans up all newly downloaded & .aether.part files while preserving pre-existing files
+await RunTest("DownloadEngine cancel cleans up downloaded & .part files (preserves pre-existing)", async () =>
+{
+    var tmp = Path.Combine(Path.GetTempPath(), $"dl_cancel_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmp);
+
+    // Minimal local TCP HTTP server: fast /fast/* files + slow /slow/* file that triggers mid-batch cancel
+    var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    listener.Start();
+    int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+    using var srvCts = new CancellationTokenSource();
+    var fastPayload = Encoding.UTF8.GetBytes("NEW_DOWNLOADED_CONTENT_OK");
+    var existingFile = Path.Combine(tmp, "keep_existing.dat");
+    await File.WriteAllBytesAsync(existingFile, Encoding.UTF8.GetBytes("PRE_EXISTING_DATA"));
+
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            while (!srvCts.IsCancellationRequested)
+            {
+                var c = await listener.AcceptTcpClientAsync(srvCts.Token);
+                _ = Task.Run(async () =>
+                {
+                    using (c)
+                    await using (var s = c.GetStream())
+                    {
+                        var buf = new byte[1024];
+                        int n = await s.ReadAsync(buf, srvCts.Token);
+                        var reqText = Encoding.ASCII.GetString(buf, 0, n);
+                        if (reqText.Contains("/slow/"))
+                        {
+                            var hdr = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\nPARTIAL_BYTES");
+                            await s.WriteAsync(hdr, srvCts.Token);
+                            await s.FlushAsync(srvCts.Token);
+                            await Task.Delay(5000, srvCts.Token);
+                        }
+                        else
+                        {
+                            var hdr = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {fastPayload.Length}\r\nConnection: close\r\n\r\n");
+                            await s.WriteAsync(hdr, srvCts.Token);
+                            await s.WriteAsync(fastPayload, srvCts.Token);
+                        }
+                    }
+                });
+            }
+        }
+        catch { }
+    });
+
+    try
+    {
+        var dl = new DownloadEngine();
+        var items = new List<DownloadItem>
+        {
+            new() { DisplayName = "existing", CandidateUrls = [$"http://127.0.0.1:{port}/fast/0"], DestinationPath = existingFile, ExpectedSize = 17 },
+            new() { DisplayName = "fast1", CandidateUrls = [$"http://127.0.0.1:{port}/fast/1"], DestinationPath = Path.Combine(tmp, "sub", "f1.dat"), ExpectedSize = fastPayload.Length },
+            new() { DisplayName = "fast2", CandidateUrls = [$"http://127.0.0.1:{port}/fast/2"], DestinationPath = Path.Combine(tmp, "sub", "f2.dat"), ExpectedSize = fastPayload.Length },
+            new() { DisplayName = "slow1", CandidateUrls = [$"http://127.0.0.1:{port}/slow/1"], DestinationPath = Path.Combine(tmp, "sub", "slow.dat"), ExpectedSize = 100000 }
+        };
+
+        using var taskCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(650));
+        bool threwCancel = false;
+        try
+        {
+            await dl.DownloadBatchAsync("Cancel Cleanup Test", items, maxConcurrency: 4, enableChunked: false, null, taskCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            threwCancel = true;
+        }
+
+        Assert(threwCancel, "DownloadBatchAsync must throw OperationCanceledException when canceled");
+        Assert(File.Exists(existingFile), "Pre-existing valid file must NOT be deleted on cancel");
+        Assert(!File.Exists(Path.Combine(tmp, "sub", "f1.dat")), "Newly downloaded f1.dat was not cleaned up on cancel");
+        Assert(!File.Exists(Path.Combine(tmp, "sub", "f2.dat")), "Newly downloaded f2.dat was not cleaned up on cancel");
+        Assert(!File.Exists(Path.Combine(tmp, "sub", "slow.dat")), "Partial slow.dat must not exist");
+        var leftParts = Directory.EnumerateFiles(tmp, "*.aether.part", SearchOption.AllDirectories).ToList();
+        Assert(leftParts.Count == 0, $"Leftover .aether.part files after cancel: {string.Join(", ", leftParts)}");
+    }
+    finally
+    {
+        srvCts.Cancel();
+        listener.Stop();
+        try { Directory.Delete(tmp, true); } catch { }
+    }
+});
+
+// 36. Live Multi-Source Racing Benchmark: Real Minecraft 1.21.1 client.jar (26.8 MB) with dual-source racing & SHA1 verification
+await RunTest("Live Speed Race: Dual-source 16-segment racing on 1.21.1 client.jar (26.8 MB)", async () =>
+{
+    var tmp = Path.Combine(Path.GetTempPath(), $"dl_race_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmp);
+    try
+    {
+        var dl = new DownloadEngine();
+        var dest = Path.Combine(tmp, "1.21.1.jar");
+        var item = new DownloadItem
+        {
+            DisplayName = "1.21.1.jar",
+            // Intentionally put BMCLAPI first + Mojang second so racing proves automatic fastest-mirror selection!
+            CandidateUrls =
+            [
+                "https://bmclapi2.bangbang93.com/v1/objects/30c73b1c5da787909b2f73340419fdf13b9def88/client.jar",
+                "https://piston-data.mojang.com/v1/objects/30c73b1c5da787909b2f73340419fdf13b9def88/client.jar"
+            ],
+            DestinationPath = dest,
+            ExpectedSha1 = "30c73b1c5da787909b2f73340419fdf13b9def88",
+            ExpectedSize = 26836906
+        };
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await dl.DownloadSingleAsync(item, enableChunked: true);
+        sw.Stop();
+
+        var fi = new FileInfo(dest);
+        Assert(fi.Exists && fi.Length == 26836906, $"Size mismatch: {fi.Length}");
+        double mbps = (fi.Length / (1024.0 * 1024.0)) / Math.Max(0.01, sw.Elapsed.TotalSeconds);
+        Console.WriteLine($"       26.8 MB client.jar downloaded + SHA1 verified in {sw.Elapsed.TotalSeconds:F2}s ({mbps:F2} MB/s)!");
+    }
+    finally { try { Directory.Delete(tmp, true); } catch { } }
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

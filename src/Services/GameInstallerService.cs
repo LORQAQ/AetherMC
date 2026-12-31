@@ -242,6 +242,11 @@ public class GameInstallerService
                 ? mcVersion
                 : SanitizeFolderName($"{mcVersion}-{loader}-{loaderOption?.Version ?? "latest"}");
 
+        var targetVerDir = Path.Combine(mcDir, "versions", targetId);
+        var vanillaVerDir = Path.Combine(mcDir, "versions", mcVersion);
+        bool targetDirExistedBefore = Directory.Exists(targetVerDir);
+        bool vanillaDirExistedBefore = Directory.Exists(vanillaVerDir);
+
         progress?.Report(new DownloadProgressSnapshot
         {
             TaskName = $"安装 {targetId}",
@@ -249,63 +254,74 @@ public class GameInstallerService
             Percent = 2
         });
 
-        // 1. Always ensure vanilla base version json exists
-        await EnsureVanillaVersionJsonAsync(mcDir, mcVersion, ct);
-
-        // 2. Install loader overlay if requested
-        if (loader == ModLoaderType.Vanilla)
+        try
         {
-            if (!string.Equals(targetId, mcVersion, StringComparison.OrdinalIgnoreCase))
+            // 1. Always ensure vanilla base version json exists
+            await EnsureVanillaVersionJsonAsync(mcDir, mcVersion, ct);
+
+            // 2. Install loader overlay if requested
+            if (loader == ModLoaderType.Vanilla)
             {
-                var srcJson = Path.Combine(mcDir, "versions", mcVersion, $"{mcVersion}.json");
-                var dstDir = Path.Combine(mcDir, "versions", targetId);
-                Directory.CreateDirectory(dstDir);
-                var node = JsonNode.Parse(await File.ReadAllTextAsync(srcJson, ct))!.AsObject();
-                node["id"] = targetId;
-                node["jar"] = mcVersion;
-                await File.WriteAllTextAsync(Path.Combine(dstDir, $"{targetId}.json"), node.ToJsonString(CryptoStorageService.JsonOptions), ct);
+                if (!string.Equals(targetId, mcVersion, StringComparison.OrdinalIgnoreCase))
+                {
+                    var srcJson = Path.Combine(mcDir, "versions", mcVersion, $"{mcVersion}.json");
+                    var dstDir = Path.Combine(mcDir, "versions", targetId);
+                    Directory.CreateDirectory(dstDir);
+                    var node = JsonNode.Parse(await File.ReadAllTextAsync(srcJson, ct))!.AsObject();
+                    node["id"] = targetId;
+                    node["jar"] = mcVersion;
+                    await File.WriteAllTextAsync(Path.Combine(dstDir, $"{targetId}.json"), node.ToJsonString(CryptoStorageService.JsonOptions), ct);
+                }
             }
-        }
-        else if (loader == ModLoaderType.Fabric)
-        {
-            if (loaderOption == null) throw new InvalidOperationException("请先选择一个 Fabric Loader 版本");
-            progress?.Report(new DownloadProgressSnapshot { TaskName = $"安装 {targetId}", CurrentStage = $"正在拉取 Fabric {loaderOption.Version} 配置...", Percent = 8 });
-            var profileJson = await HttpClientFactory.GetStringWithFallbackAsync(_mirror.GetFabricProfileUrls(mcVersion, loaderOption.Version), ct);
-            SaveLoaderProfileJson(mcDir, targetId, mcVersion, profileJson);
-        }
-        else if (loader == ModLoaderType.Quilt)
-        {
-            if (loaderOption == null) throw new InvalidOperationException("请先选择一个 Quilt Loader 版本");
-            progress?.Report(new DownloadProgressSnapshot { TaskName = $"安装 {targetId}", CurrentStage = $"正在拉取 Quilt {loaderOption.Version} 配置...", Percent = 8 });
-            var profileJson = await HttpClientFactory.GetStringWithFallbackAsync(_mirror.GetQuiltProfileUrls(mcVersion, loaderOption.Version), ct);
-            SaveLoaderProfileJson(mcDir, targetId, mcVersion, profileJson);
-        }
-        else if (loader == ModLoaderType.Forge || loader == ModLoaderType.NeoForge)
-        {
-            if (loaderOption == null) throw new InvalidOperationException($"请先选择一个 {loader} 版本");
-            // Ensure vanilla client jar exists first because Forge/NeoForge processors patch it
-            await EnsureVanillaClientJarOnlyAsync(mcDir, mcVersion, enableChunked, progress, ct);
-            await InstallForgeOrNeoForgeAsync(
-                mcDir,
-                mcVersion,
-                targetId,
-                loader,
-                loaderOption,
-                maxConcurrency,
-                enableChunked,
-                javaExePathForProcessors,
-                progress,
-                ct);
-        }
-        else if (loader == ModLoaderType.OptiFine)
-        {
-            if (loaderOption == null) throw new InvalidOperationException("请先选择一个 OptiFine 版本");
-            await InstallOptiFineStandaloneAsync(mcDir, mcVersion, targetId, loaderOption, progress, ct);
-        }
+            else if (loader == ModLoaderType.Fabric)
+            {
+                if (loaderOption == null) throw new InvalidOperationException("请先选择一个 Fabric Loader 版本");
+                progress?.Report(new DownloadProgressSnapshot { TaskName = $"安装 {targetId}", CurrentStage = $"正在拉取 Fabric {loaderOption.Version} 配置...", Percent = 8 });
+                var profileJson = await HttpClientFactory.GetStringWithFallbackAsync(_mirror.GetFabricProfileUrls(mcVersion, loaderOption.Version), ct);
+                SaveLoaderProfileJson(mcDir, targetId, mcVersion, profileJson);
+            }
+            else if (loader == ModLoaderType.Quilt)
+            {
+                if (loaderOption == null) throw new InvalidOperationException("请先选择一个 Quilt Loader 版本");
+                progress?.Report(new DownloadProgressSnapshot { TaskName = $"安装 {targetId}", CurrentStage = $"正在拉取 Quilt {loaderOption.Version} 配置...", Percent = 8 });
+                var profileJson = await HttpClientFactory.GetStringWithFallbackAsync(_mirror.GetQuiltProfileUrls(mcVersion, loaderOption.Version), ct);
+                SaveLoaderProfileJson(mcDir, targetId, mcVersion, profileJson);
+            }
+            else if (loader == ModLoaderType.Forge || loader == ModLoaderType.NeoForge)
+            {
+                if (loaderOption == null) throw new InvalidOperationException($"请先选择一个 {loader} 版本");
+                // Ensure vanilla client jar exists first because Forge/NeoForge processors patch it
+                await EnsureVanillaClientJarOnlyAsync(mcDir, mcVersion, enableChunked, progress, ct);
+                await InstallForgeOrNeoForgeAsync(
+                    mcDir,
+                    mcVersion,
+                    targetId,
+                    loader,
+                    loaderOption,
+                    maxConcurrency,
+                    enableChunked,
+                    javaExePathForProcessors,
+                    progress,
+                    ct);
+            }
+            else if (loader == ModLoaderType.OptiFine)
+            {
+                if (loaderOption == null) throw new InvalidOperationException("请先选择一个 OptiFine 版本");
+                await InstallOptiFineStandaloneAsync(mcDir, mcVersion, targetId, loaderOption, progress, ct);
+            }
 
-        // 3. Complete all libraries, client jar, and assets via multi-threaded DownloadEngine
-        await CompleteVersionFilesAsync(mcDir, targetId, maxConcurrency, enableChunked, progress, ct);
-        return targetId;
+            // 3. Complete all libraries, client jar, and assets via multi-threaded DownloadEngine
+            await CompleteVersionFilesAsync(mcDir, targetId, maxConcurrency, enableChunked, progress, ct);
+            return targetId;
+        }
+        catch (OperationCanceledException)
+        {
+            if (!targetDirExistedBefore)
+                DownloadEngine.TryDeleteDirectoryQuietly(targetVerDir);
+            if (!vanillaDirExistedBefore && !string.Equals(vanillaVerDir, targetVerDir, StringComparison.OrdinalIgnoreCase))
+                DownloadEngine.TryDeleteDirectoryQuietly(vanillaVerDir);
+            throw;
+        }
     }
 
     public async Task EnsureVanillaVersionJsonAsync(string mcDir, string mcVersion, CancellationToken ct = default)
@@ -386,6 +402,7 @@ public class GameInstallerService
             : _mirror.GetNeoForgeInstallerUrls(loaderOption.Version);
 
         var installerPath = Path.Combine(_storage.CacheDirectory, $"{loader}-{mcVersion}-{loaderOption.Version}-installer.jar");
+        bool installerExistedBefore = File.Exists(installerPath);
         progress?.Report(new DownloadProgressSnapshot
         {
             TaskName = $"安装 {targetId}",
@@ -393,12 +410,20 @@ public class GameInstallerService
             Percent = 18
         });
 
-        await _downloader.DownloadSingleAsync(new DownloadItem
+        try
         {
-            DisplayName = $"{loader} installer",
-            CandidateUrls = installerUrls,
-            DestinationPath = installerPath
-        }, enableChunked, null, ct);
+            await _downloader.DownloadSingleAsync(new DownloadItem
+            {
+                DisplayName = $"{loader} installer",
+                CandidateUrls = installerUrls,
+                DestinationPath = installerPath
+            }, enableChunked, null, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!installerExistedBefore) DownloadEngine.TryDeleteQuietly(installerPath);
+            throw;
+        }
 
         using var zip = ZipFile.OpenRead(installerPath);
         var profileEntry = zip.GetEntry("install_profile.json")

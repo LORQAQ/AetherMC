@@ -119,6 +119,7 @@ public class DownloadQueueManager
 
     public event Action<ManagedDownloadTask?>? ActiveTaskChanged;
     public event Action<ManagedDownloadTask>? TaskCompleted;
+    public event Action<ManagedDownloadTask>? TaskCanceled;
     public event Action<ManagedDownloadTask, Exception>? TaskFailed;
 
     public DownloadQueueManager(Action<Action> uiInvoke)
@@ -247,7 +248,8 @@ public class DownloadQueueManager
                 {
                     next.SpeedText = "";
                     next.Status = ManagedTaskStatus.Canceled;
-                    next.Stage = "已取消";
+                    next.Stage = "已取消（已清理残留文件）";
+                    TaskCanceled?.Invoke(next);
                 });
             }
             catch (Exception ex)

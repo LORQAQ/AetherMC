@@ -349,16 +349,28 @@ public class PackageImportService
         if (string.IsNullOrWhiteSpace(safeName))
             safeName = $"Imported_{DateTime.Now:MMdd_HHmm}";
 
-        return inspection.Kind switch
+        var plannedDir = Path.Combine(targetMcDir, "versions", safeName);
+        bool dirExistedBefore = Directory.Exists(plannedDir);
+
+        try
         {
-            ImportPackageKind.ModrinthMrpack => await ImportModrinthAsync(inspection, targetMcDir, safeName, maxConcurrency, enableChunked, javaExePath, progress, ct),
-            ImportPackageKind.CurseForgePack => await ImportCurseForgeAsync(inspection, targetMcDir, safeName, maxConcurrency, enableChunked, javaExePath, progress, ct),
-            ImportPackageKind.McbbsPack => await ImportMcbbsAsync(inspection, targetMcDir, safeName, maxConcurrency, enableChunked, javaExePath, progress, ct),
-            ImportPackageKind.MultiMcPack => await ImportMultiMcAsync(inspection, targetMcDir, safeName, maxConcurrency, enableChunked, javaExePath, progress, ct),
-            ImportPackageKind.MinecraftBundleArchive => await ImportMinecraftBundleArchiveAsync(inspection, targetMcDir, safeName, selectedVersionInsideBundle, forceIsolation, autoCompleteFiles, maxConcurrency, enableChunked, progress, ct),
-            ImportPackageKind.LocalVersionDirectory => await ImportLocalDirectoryAsync(inspection, targetMcDir, safeName, selectedVersionInsideBundle, forceIsolation, autoCompleteFiles, maxConcurrency, enableChunked, progress, ct),
-            _ => throw new NotSupportedException("不支持导入该格式的压缩包或目录。")
-        };
+            return inspection.Kind switch
+            {
+                ImportPackageKind.ModrinthMrpack => await ImportModrinthAsync(inspection, targetMcDir, safeName, maxConcurrency, enableChunked, javaExePath, progress, ct),
+                ImportPackageKind.CurseForgePack => await ImportCurseForgeAsync(inspection, targetMcDir, safeName, maxConcurrency, enableChunked, javaExePath, progress, ct),
+                ImportPackageKind.McbbsPack => await ImportMcbbsAsync(inspection, targetMcDir, safeName, maxConcurrency, enableChunked, javaExePath, progress, ct),
+                ImportPackageKind.MultiMcPack => await ImportMultiMcAsync(inspection, targetMcDir, safeName, maxConcurrency, enableChunked, javaExePath, progress, ct),
+                ImportPackageKind.MinecraftBundleArchive => await ImportMinecraftBundleArchiveAsync(inspection, targetMcDir, safeName, selectedVersionInsideBundle, forceIsolation, autoCompleteFiles, maxConcurrency, enableChunked, progress, ct),
+                ImportPackageKind.LocalVersionDirectory => await ImportLocalDirectoryAsync(inspection, targetMcDir, safeName, selectedVersionInsideBundle, forceIsolation, autoCompleteFiles, maxConcurrency, enableChunked, progress, ct),
+                _ => throw new NotSupportedException("不支持导入该格式的压缩包或目录。")
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            if (!dirExistedBefore)
+                DownloadEngine.TryDeleteDirectoryQuietly(plannedDir);
+            throw;
+        }
     }
 
     private async Task<PackageImportResult> ImportModrinthAsync(
