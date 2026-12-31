@@ -1,0 +1,672 @@
+using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using AetherMC.Models;
+
+namespace AetherMC.Services;
+
+public class ModrinthService
+{
+    private const string ApiBase = "https://api.modrinth.com/v2";
+
+    private readonly DownloadEngine _downloader;
+    private readonly GameInstallerService _installer;
+    private readonly CryptoStorageService _storage;
+
+    public ModrinthService(DownloadEngine downloader, GameInstallerService installer, CryptoStorageService storage)
+    {
+        _downloader = downloader;
+        _installer = installer;
+        _storage = storage;
+    }
+
+    public async Task<ModrinthSearchResponse> SearchAsync(
+        string query,
+        string projectType = "mod",
+        string? mcVersion = null,
+        string? loader = null,
+        string index = "downloads",
+        int offset = 0,
+        int limit = 20,
+        CancellationToken ct = default)
+    {
+        var facets = new List<List<string>>
+        {
+            new() { $"project_type:{projectType}" }
+        };
+
+        if (!string.IsNullOrWhiteSpace(mcVersion) && mcVersion != "全部")
+            facets.Add(new List<string> { $"versions:{mcVersion}" });
+
+        if (!string.IsNullOrWhiteSpace(loader) && loader != "全部")
+            facets.Add(new List<string> { $"categories:{loader.ToLowerInvariant()}" });
+
+        var translatedQuery = ModChineseNameService.TranslateSearchQuery(query);
+        var facetsJson = JsonSerializer.Serialize(facets);
+        var relPath = $"/search?query={Uri.EscapeDataString(translatedQuery)}"
+                      + $"&facets={Uri.EscapeDataString(facetsJson)}"
+                      + $"&index={Uri.EscapeDataString(index)}"
+                      + $"&offset={offset}&limit={limit}";
+
+        var json = await HttpClientFactory.GetStringWithFallbackAsync(MirrorService.BuildModrinthApiUrls(relPath), ct);
+        return JsonSerializer.Deserialize<ModrinthSearchResponse>(json, CryptoStorageService.JsonOptions)
+               ?? new ModrinthSearchResponse();
+    }
+
+    public async Task<List<ModrinthProjectVersion>> GetProjectVersionsAsync(
+        string projectId,
+        string? mcVersion = null,
+        string? loader = null,
+        CancellationToken ct = default)
+    {
+        var queryParams = new List<string>();
+        if (!string.IsNullOrWhiteSpace(mcVersion) && mcVersion != "全部")
+            queryParams.Add($"game_versions={Uri.EscapeDataString(JsonSerializer.Serialize(new[] { mcVersion }))}");
+        if (!string.IsNullOrWhiteSpace(loader) && loader != "全部")
+            queryParams.Add($"loaders={Uri.EscapeDataString(JsonSerializer.Serialize(new[] { loader.ToLowerInvariant() }))}");
+
+        var qs = queryParams.Count > 0 ? "?" + string.Join("&", queryParams) : "";
+        var relPath = $"/project/{Uri.EscapeDataString(projectId)}/version{qs}";
+        var json = await HttpClientFactory.GetStringWithFallbackAsync(MirrorService.BuildModrinthApiUrls(relPath), ct);
+        return JsonSerializer.Deserialize<List<ModrinthProjectVersion>>(json, CryptoStorageService.JsonOptions)
+               ?? new List<ModrinthProjectVersion>();
+    }
+
+    public async Task<ModrinthProjectVersion?> GetVersionByIdAsync(string versionId, CancellationToken ct = default)
+    {
+        var relPath = $"/version/{Uri.EscapeDataString(versionId)}";
+        var json = await HttpClientFactory.GetStringWithFallbackAsync(MirrorService.BuildModrinthApiUrls(relPath), ct);
+        return JsonSerializer.Deserialize<ModrinthProjectVersion>(json, CryptoStorageService.JsonOptions);
+    }
+
+    public async Task<int> InstallResourceAsync(
+        ModrinthProjectVersion version,
+        string projectType,
+        LocalVersionInfo targetVersion,
+        bool installDependencies,
+        int maxConcurrency,
+        bool enableChunked,
+        IProgress<DownloadProgressSnapshot>? progress = null,
+        CancellationToken ct = default)
+    {
+        string subFolder = projectType switch
+        {
+            "resourcepack" => "resourcepacks",
+            "shader" => "shaderpacks",
+            _ => "mods"
+        };
+        string destDir = Path.Combine(targetVersion.GameDirectory, subFolder);
+        Directory.CreateDirectory(destDir);
+
+        var itemsToDownload = new List<DownloadItem>();
+        var visitedProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { version.ProjectId };
+
+        void AddVersionFile(ModrinthProjectVersion ver)
+        {
+            var file = ver.PrimaryFile;
+            if (file == null || string.IsNullOrWhiteSpace(file.Url)) return;
+            file.Hashes.TryGetValue("sha1", out var sha1);
+            file.Hashes.TryGetValue("sha512", out var sha512);
+            itemsToDownload.Add(new DownloadItem
+            {
+                DisplayName = file.Filename,
+                CandidateUrls = MirrorService.BuildModrinthCdnUrls(file.Url),
+                DestinationPath = Path.Combine(destDir, GameInstallerService.SanitizeFolderName(file.Filename)),
+                ExpectedSha1 = sha1,
+                ExpectedSha512 = sha512,
+                ExpectedSize = file.Size
+            });
+        }
+
+        AddVersionFile(version);
+
+        // Resolve required mod dependencies automatically
+        if (installDependencies && projectType == "mod" && version.Dependencies.Count > 0)
+        {
+            progress?.Report(new DownloadProgressSnapshot
+            {
+                TaskName = $"安装 {version.Name}",
+                CurrentStage = "正在自动解析前置依赖模组...",
+                Percent = 10
+            });
+
+            foreach (var dep in version.Dependencies.Where(d => string.Equals(d.DependencyType, "required", StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    ModrinthProjectVersion? depVer = null;
+                    if (!string.IsNullOrWhiteSpace(dep.VersionId))
+                    {
+                        depVer = await GetVersionByIdAsync(dep.VersionId, ct);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(dep.ProjectId) && visitedProjects.Add(dep.ProjectId))
+                    {
+                        var candidates = await GetProjectVersionsAsync(
+                            dep.ProjectId,
+                            targetVersion.MinecraftVersion,
+                            string.IsNullOrEmpty(targetVersion.ModrinthLoaderSlug) ? null : targetVersion.ModrinthLoaderSlug,
+                            ct);
+                        depVer = candidates.FirstOrDefault();
+                    }
+
+                    if (depVer != null && visitedProjects.Add(depVer.ProjectId))
+                        AddVersionFile(depVer);
+                    else if (depVer != null && depVer.ProjectId != version.ProjectId)
+                        AddVersionFile(depVer);
+                }
+                catch { }
+            }
+        }
+
+        await _downloader.DownloadBatchAsync(
+            $"安装 {version.Name}",
+            itemsToDownload,
+            Math.Min(maxConcurrency, 16),
+            enableChunked,
+            progress,
+            ct);
+
+        return itemsToDownload.Count;
+    }
+
+    /// <summary>
+    /// Installs a list of user-selected Mods, Shaders, and Resource Packs directly alongside
+    /// a newly installed Minecraft version, automatically resolving compatible versions,
+    /// shader loader helpers (Iris/Oculus), and required dependencies!
+    /// </summary>
+    public async Task<(int InstalledCount, List<string> SkippedItems)> InstallBundledAddonsAsync(
+        string mcDir,
+        string versionId,
+        string mcVersion,
+        ModLoaderType loader,
+        IReadOnlyList<BundledAddonSelection> addons,
+        int maxConcurrency,
+        bool enableChunked,
+        IProgress<DownloadProgressSnapshot>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (addons.Count == 0)
+            return (0, new List<string>());
+
+        var versionDir = Path.Combine(mcDir, "versions", versionId);
+        // Ensure isolated game directory when bundling addons with a version
+        var verCfg = VersionService.LoadVersionCustomConfig(versionDir);
+        verCfg.IsolateOverride = true;
+        VersionService.SaveVersionCustomConfig(versionDir, verCfg);
+
+        string loaderSlug = loader switch
+        {
+            ModLoaderType.Fabric => "fabric",
+            ModLoaderType.Forge => "forge",
+            ModLoaderType.NeoForge => "neoforge",
+            ModLoaderType.Quilt => "quilt",
+            _ => ""
+        };
+
+        var effectiveAddons = addons.ToList();
+
+        // Smart helper: if user bundled a shader on a modded loader without a shader engine, auto-queue Iris / Oculus
+        bool hasShader = effectiveAddons.Any(a => a.ProjectType == "shader");
+        bool hasShaderEngine = effectiveAddons.Any(a =>
+            a.Slug.Equals("iris", StringComparison.OrdinalIgnoreCase) ||
+            a.Slug.Equals("oculus", StringComparison.OrdinalIgnoreCase));
+        if (hasShader && !hasShaderEngine && loader is ModLoaderType.Fabric or ModLoaderType.NeoForge or ModLoaderType.Quilt)
+        {
+            effectiveAddons.Insert(0, new BundledAddonSelection { ProjectId = "iris", Slug = "iris", Title = "Iris Shaders", ProjectType = "mod" });
+        }
+        else if (hasShader && !hasShaderEngine && loader == ModLoaderType.Forge)
+        {
+            effectiveAddons.Insert(0, new BundledAddonSelection { ProjectId = "oculus", Slug = "oculus", Title = "Oculus", ProjectType = "mod" });
+        }
+
+        progress?.Report(new DownloadProgressSnapshot
+        {
+            TaskName = $"装配附加内容 ({versionId})",
+            CurrentStage = $"正在匹配 {effectiveAddons.Count} 项模组/光影/资源包版本...",
+            Percent = 65
+        });
+
+        var downloads = new List<DownloadItem>();
+        var skipped = new List<string>();
+        var seenProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void QueueFile(ModrinthProjectVersion ver, string projectType)
+        {
+            var file = ver.PrimaryFile;
+            if (file == null || string.IsNullOrWhiteSpace(file.Url)) return;
+            string sub = projectType switch
+            {
+                "shader" => "shaderpacks",
+                "resourcepack" => "resourcepacks",
+                _ => "mods"
+            };
+            string destDir = Path.Combine(versionDir, sub);
+            Directory.CreateDirectory(destDir);
+            file.Hashes.TryGetValue("sha1", out var sha1);
+            file.Hashes.TryGetValue("sha512", out var sha512);
+            downloads.Add(new DownloadItem
+            {
+                DisplayName = file.Filename,
+                CandidateUrls = MirrorService.BuildModrinthCdnUrls(file.Url),
+                DestinationPath = Path.Combine(versionDir, sub, GameInstallerService.SanitizeFolderName(file.Filename)),
+                ExpectedSha1 = sha1,
+                ExpectedSha512 = sha512,
+                ExpectedSize = file.Size
+            });
+        }
+
+        foreach (var addon in effectiveAddons)
+        {
+            ct.ThrowIfCancellationRequested();
+            var idOrSlug = !string.IsNullOrWhiteSpace(addon.ProjectId) ? addon.ProjectId : addon.Slug;
+            if (string.IsNullOrWhiteSpace(idOrSlug) || !seenProjects.Add(idOrSlug))
+                continue;
+
+            try
+            {
+                List<ModrinthProjectVersion> versions;
+                if (addon.ProjectType == "mod")
+                {
+                    if (string.IsNullOrEmpty(loaderSlug))
+                    {
+                        skipped.Add($"{addon.Title} (纯净原版不支持模组)");
+                        continue;
+                    }
+                    versions = await GetProjectVersionsAsync(idOrSlug, mcVersion, loaderSlug, ct);
+                }
+                else
+                {
+                    // Shaders & resource packs work across nearby MC versions; try exact MC version first, then latest release
+                    versions = await GetProjectVersionsAsync(idOrSlug, mcVersion, null, ct);
+                    if (versions.Count == 0)
+                        versions = await GetProjectVersionsAsync(idOrSlug, null, null, ct);
+                }
+
+                var best = versions.FirstOrDefault();
+                if (best == null)
+                {
+                    skipped.Add($"{addon.Title} (暂不支持 {mcVersion})");
+                    continue;
+                }
+
+                seenProjects.Add(best.ProjectId);
+                QueueFile(best, addon.ProjectType);
+
+                // Auto-resolve required mod dependencies (e.g. Fabric API, Sodium for Iris, etc.)
+                if (addon.ProjectType == "mod" && best.Dependencies.Count > 0)
+                {
+                    foreach (var dep in best.Dependencies.Where(d => string.Equals(d.DependencyType, "required", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        try
+                        {
+                            ModrinthProjectVersion? depVer = null;
+                            if (!string.IsNullOrWhiteSpace(dep.VersionId))
+                            {
+                                depVer = await GetVersionByIdAsync(dep.VersionId, ct);
+                            }
+                            else if (!string.IsNullOrWhiteSpace(dep.ProjectId) && seenProjects.Add(dep.ProjectId))
+                            {
+                                var depList = await GetProjectVersionsAsync(dep.ProjectId, mcVersion, loaderSlug, ct);
+                                depVer = depList.FirstOrDefault();
+                            }
+
+                            if (depVer != null && seenProjects.Add(depVer.ProjectId))
+                                QueueFile(depVer, "mod");
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch
+            {
+                skipped.Add(addon.Title);
+            }
+        }
+
+        // Deduplicate by destination path
+        var uniqueDownloads = downloads
+            .GroupBy(d => d.DestinationPath, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+
+        if (uniqueDownloads.Count > 0)
+        {
+            await _downloader.DownloadBatchAsync(
+                $"下载附加模组与资源 ({versionId})",
+                uniqueDownloads,
+                Math.Min(maxConcurrency, 24),
+                enableChunked,
+                progress,
+                ct);
+        }
+
+        return (uniqueDownloads.Count, skipped);
+    }
+
+    public static List<BundledAddonSelection> GetQuickPresetAddons(ModLoaderType loader) => loader switch
+    {
+        ModLoaderType.Fabric or ModLoaderType.Quilt => new List<BundledAddonSelection>
+        {
+            new() { ProjectId = "fabric-api", Slug = "fabric-api", Title = "Fabric API", ProjectType = "mod" },
+            new() { ProjectId = "sodium", Slug = "sodium", Title = "Sodium 钠", ProjectType = "mod" },
+            new() { ProjectId = "lithium", Slug = "lithium", Title = "Lithium 锂", ProjectType = "mod" },
+            new() { ProjectId = "iris", Slug = "iris", Title = "Iris 光影", ProjectType = "mod" },
+            new() { ProjectId = "modmenu", Slug = "modmenu", Title = "Mod Menu", ProjectType = "mod" },
+            new() { ProjectId = "complementary-reimagined", Slug = "complementary-reimagined", Title = "Complementary 光影", ProjectType = "shader" }
+        },
+        ModLoaderType.NeoForge => new List<BundledAddonSelection>
+        {
+            new() { ProjectId = "sodium", Slug = "sodium", Title = "Sodium 钠", ProjectType = "mod" },
+            new() { ProjectId = "iris", Slug = "iris", Title = "Iris 光影", ProjectType = "mod" },
+            new() { ProjectId = "jei", Slug = "jei", Title = "JEI", ProjectType = "mod" },
+            new() { ProjectId = "ferrite-core", Slug = "ferrite-core", Title = "FerriteCore", ProjectType = "mod" },
+            new() { ProjectId = "complementary-reimagined", Slug = "complementary-reimagined", Title = "Complementary 光影", ProjectType = "shader" }
+        },
+        ModLoaderType.Forge => new List<BundledAddonSelection>
+        {
+            new() { ProjectId = "embeddium", Slug = "embeddium", Title = "Embeddium", ProjectType = "mod" },
+            new() { ProjectId = "oculus", Slug = "oculus", Title = "Oculus 光影", ProjectType = "mod" },
+            new() { ProjectId = "jei", Slug = "jei", Title = "JEI", ProjectType = "mod" },
+            new() { ProjectId = "ferrite-core", Slug = "ferrite-core", Title = "FerriteCore", ProjectType = "mod" },
+            new() { ProjectId = "complementary-reimagined", Slug = "complementary-reimagined", Title = "Complementary 光影", ProjectType = "shader" }
+        },
+        _ => new List<BundledAddonSelection>
+        {
+            new() { ProjectId = "complementary-reimagined", Slug = "complementary-reimagined", Title = "Complementary 光影", ProjectType = "shader" },
+            new() { ProjectId = "bsl-shaders", Slug = "bsl-shaders", Title = "BSL 光影", ProjectType = "shader" },
+            new() { ProjectId = "faithful-32x", Slug = "faithful-32x", Title = "Faithful 32x", ProjectType = "resourcepack" }
+        }
+    };
+
+    public async Task<string> InstallModpackFromModrinthAsync(
+        ModrinthProjectVersion version,
+        string mcDir,
+        string? customPackName,
+        int maxConcurrency,
+        bool enableChunked,
+        string? javaExePathForProcessors,
+        IProgress<DownloadProgressSnapshot>? progress = null,
+        CancellationToken ct = default)
+    {
+        var file = version.PrimaryFile ?? throw new InvalidOperationException("该整合包版本没有可下载的 .mrpack 文件");
+        var mrpackPath = Path.Combine(_storage.CacheDirectory, GameInstallerService.SanitizeFolderName(file.Filename));
+
+        progress?.Report(new DownloadProgressSnapshot
+        {
+            TaskName = $"安装整合包 {customPackName ?? version.Name}",
+            CurrentStage = $"正在下载整合包清单 {file.Filename}...",
+            Percent = 5
+        });
+
+        file.Hashes.TryGetValue("sha1", out var sha1);
+        file.Hashes.TryGetValue("sha512", out var sha512);
+
+        await _downloader.DownloadSingleAsync(new DownloadItem
+        {
+            DisplayName = file.Filename,
+            CandidateUrls = MirrorService.BuildModrinthCdnUrls(file.Url),
+            DestinationPath = mrpackPath,
+            ExpectedSha1 = sha1,
+            ExpectedSha512 = sha512,
+            ExpectedSize = file.Size
+        }, enableChunked, null, ct);
+
+        return await InstallModpackFromFileAsync(
+            mrpackPath,
+            mcDir,
+            customPackName,
+            maxConcurrency,
+            enableChunked,
+            javaExePathForProcessors,
+            progress,
+            ct);
+    }
+
+    public async Task<string> InstallModpackFromFileAsync(
+        string mrpackPath,
+        string mcDir,
+        string? customPackName,
+        int maxConcurrency,
+        bool enableChunked,
+        string? javaExePathForProcessors,
+        IProgress<DownloadProgressSnapshot>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (!File.Exists(mrpackPath))
+            throw new FileNotFoundException("找不到整合包文件", mrpackPath);
+
+        using var zip = ZipFile.OpenRead(mrpackPath);
+        var indexEntry = zip.GetEntry("modrinth.index.json")
+                         ?? throw new InvalidOperationException("无效的 .mrpack 文件：缺少 modrinth.index.json");
+
+        string indexJson;
+        using (var sr = new StreamReader(indexEntry.Open(), Encoding.UTF8))
+            indexJson = await sr.ReadToEndAsync(ct);
+
+        var index = JsonSerializer.Deserialize<MrpackIndex>(indexJson, CryptoStorageService.JsonOptions)
+                    ?? throw new InvalidOperationException("无法解析 modrinth.index.json");
+
+        if (!index.Dependencies.TryGetValue("minecraft", out var mcVersion) || string.IsNullOrWhiteSpace(mcVersion))
+            throw new InvalidOperationException("整合包未声明所需的 Minecraft 版本");
+
+        var (loader, loaderVer) = ResolveMrpackLoader(index.Dependencies);
+        var instanceName = GameInstallerService.SanitizeFolderName(
+            !string.IsNullOrWhiteSpace(customPackName) ? customPackName : index.Name);
+
+        // 1. Install base MC + Mod Loader into dedicated isolated version directory
+        var loaderOpt = loader == ModLoaderType.Vanilla
+            ? null
+            : new LoaderVersionOption { Version = loaderVer!, DisplayText = loaderVer! };
+
+        var installedId = await _installer.InstallGameAsync(
+            mcDir,
+            mcVersion,
+            loader,
+            loaderOpt,
+            instanceName,
+            maxConcurrency,
+            enableChunked,
+            javaExePathForProcessors,
+            progress,
+            ct);
+
+        var instanceDir = Path.Combine(mcDir, "versions", installedId);
+        // Force version isolation ON for modpacks!
+        var verCfg = VersionService.LoadVersionCustomConfig(instanceDir);
+        verCfg.IsolateOverride = true;
+        verCfg.Notes = $"整合包: {index.Name} ({index.VersionId})";
+        VersionService.SaveVersionCustomConfig(instanceDir, verCfg);
+
+        // 2. Download all client files from mrpack
+        var downloads = new List<DownloadItem>();
+        var fullInstanceDir = Path.GetFullPath(instanceDir);
+
+        foreach (var f in index.Files)
+        {
+            if (string.Equals(f.Env?.Client, "unsupported", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var destPath = Path.GetFullPath(Path.Combine(fullInstanceDir, f.Path.Replace('/', Path.DirectorySeparatorChar)));
+            // Prevent Zip Slip path traversal
+            if (!destPath.StartsWith(fullInstanceDir, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            f.Hashes.TryGetValue("sha1", out var sha1);
+            f.Hashes.TryGetValue("sha512", out var sha512);
+            var mrUrls = new List<string>();
+            foreach (var rawU in f.Downloads)
+            {
+                foreach (var expanded in MirrorService.BuildModrinthCdnUrls(rawU))
+                    if (!mrUrls.Contains(expanded, StringComparer.OrdinalIgnoreCase)) mrUrls.Add(expanded);
+            }
+            downloads.Add(new DownloadItem
+            {
+                DisplayName = Path.GetFileName(destPath),
+                CandidateUrls = mrUrls,
+                DestinationPath = destPath,
+                ExpectedSha1 = sha1,
+                ExpectedSha512 = sha512,
+                ExpectedSize = f.FileSize
+            });
+        }
+
+        if (downloads.Count > 0)
+        {
+            await _downloader.DownloadBatchAsync(
+                $"下载整合包模组 ({index.Name})",
+                downloads,
+                maxConcurrency,
+                enableChunked,
+                progress,
+                ct);
+        }
+
+        // 3. Extract overrides/ and client-overrides/
+        progress?.Report(new DownloadProgressSnapshot
+        {
+            TaskName = $"安装整合包 {index.Name}",
+            CurrentStage = "正在解压整合包配置文件 (overrides)...",
+            Percent = 95
+        });
+
+        await Task.Run(() =>
+        {
+            foreach (var prefix in new[] { "overrides/", "client-overrides/" })
+            {
+                foreach (var entry in zip.Entries)
+                {
+                    if (!entry.FullName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || entry.FullName.EndsWith('/'))
+                        continue;
+
+                    var rel = entry.FullName[prefix.Length..];
+                    var dest = Path.GetFullPath(Path.Combine(fullInstanceDir, rel.Replace('/', Path.DirectorySeparatorChar)));
+                    if (!dest.StartsWith(fullInstanceDir, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    entry.ExtractToFile(dest, overwrite: true);
+                }
+            }
+        }, ct);
+
+        progress?.Report(new DownloadProgressSnapshot
+        {
+            TaskName = $"安装整合包 {index.Name}",
+            CurrentStage = $"整合包 {installedId} 安装完成！",
+            Percent = 100
+        });
+
+        return installedId;
+    }
+
+    public static (ModLoaderType Loader, string? Version) ResolveMrpackLoader(Dictionary<string, string> deps)
+    {
+        if (deps.TryGetValue("fabric-loader", out var fabric))
+            return (ModLoaderType.Fabric, fabric);
+        if (deps.TryGetValue("neoforge", out var neo))
+            return (ModLoaderType.NeoForge, neo);
+        if (deps.TryGetValue("forge", out var forge))
+            return (ModLoaderType.Forge, forge);
+        if (deps.TryGetValue("quilt-loader", out var quilt))
+            return (ModLoaderType.Quilt, quilt);
+        return (ModLoaderType.Vanilla, null);
+    }
+
+    /// <summary>
+    /// Batch-checks installed mods against Modrinth via SHA1 hashes in a single HTTP POST.
+    /// Marks every mod that has a newer compatible release for the target Minecraft version & loader.
+    /// </summary>
+    public async Task<int> CheckModUpdatesBySha1Async(
+        List<LocalModItem> mods,
+        string mcVersion,
+        string? loaderSlug,
+        CancellationToken ct = default)
+    {
+        var hashToMod = new Dictionary<string, LocalModItem>(StringComparer.OrdinalIgnoreCase);
+        await Task.Run(() =>
+        {
+            foreach (var mod in mods)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!File.Exists(mod.FullPath)) continue;
+                try
+                {
+                    using var fs = File.OpenRead(mod.FullPath);
+                    var hash = Convert.ToHexString(SHA1.HashData(fs)).ToLowerInvariant();
+                    hashToMod[hash] = mod;
+                }
+                catch { }
+            }
+        }, ct);
+
+        if (hashToMod.Count == 0) return 0;
+
+        var payloadObj = new Dictionary<string, object>
+        {
+            ["hashes"] = hashToMod.Keys.ToList(),
+            ["algorithm"] = "sha1",
+            ["game_versions"] = new[] { mcVersion },
+            ["loaders"] = string.IsNullOrWhiteSpace(loaderSlug)
+                ? new[] { "fabric", "neoforge", "forge", "quilt" }
+                : new[] { loaderSlug }
+        };
+
+        var bodyJson = JsonSerializer.Serialize(payloadObj);
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{ApiBase}/version_files/update")
+        {
+            Content = new StringContent(bodyJson, Encoding.UTF8, "application/json")
+        };
+        using var resp = await HttpClientFactory.Client.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+
+        var respText = await resp.Content.ReadAsStringAsync(ct);
+        var map = JsonSerializer.Deserialize<Dictionary<string, ModrinthProjectVersion>>(respText, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        if (map == null) return 0;
+
+        int updatesFound = 0;
+        foreach (var kv in map)
+        {
+            if (!hashToMod.TryGetValue(kv.Key, out var mod)) continue;
+            var latestFile = kv.Value.PrimaryFile;
+            if (latestFile == null) continue;
+
+            latestFile.Hashes.TryGetValue("sha1", out var latestSha1);
+            if (!string.IsNullOrWhiteSpace(latestSha1) &&
+                !string.Equals(latestSha1, kv.Key, StringComparison.OrdinalIgnoreCase))
+            {
+                mod.LatestVersionLabel = kv.Value.VersionNumber;
+                mod.LatestDownloadUrl = latestFile.Url;
+                mod.LatestFileName = latestFile.Filename;
+                mod.LatestSha1 = latestSha1;
+                updatesFound++;
+            }
+        }
+        return updatesFound;
+    }
+
+    public async Task ApplyModUpdateAsync(LocalModItem mod, bool enableChunked, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(mod.LatestDownloadUrl) || string.IsNullOrWhiteSpace(mod.LatestFileName))
+            return;
+
+        var dir = Path.GetDirectoryName(mod.FullPath)!;
+        var finalName = mod.IsEnabled ? mod.LatestFileName : mod.LatestFileName + ".disabled";
+        var destPath = Path.Combine(dir, finalName);
+
+        await _downloader.DownloadSingleAsync(new DownloadItem
+        {
+            DisplayName = mod.LatestFileName,
+            CandidateUrls = MirrorService.BuildModrinthCdnUrls(mod.LatestDownloadUrl),
+            DestinationPath = destPath,
+            ExpectedSha1 = mod.LatestSha1
+        }, enableChunked, null, ct);
+
+        if (!string.Equals(mod.FullPath, destPath, StringComparison.OrdinalIgnoreCase) && File.Exists(mod.FullPath))
+        {
+            try { File.Delete(mod.FullPath); } catch { }
+        }
+    }
+}

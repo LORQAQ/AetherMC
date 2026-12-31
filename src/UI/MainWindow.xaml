@@ -1,0 +1,2091 @@
+<Window x:Class="AetherMC.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctrl="clr-namespace:AetherMC.UI.Controls"
+        Title="AetherMC"
+        Width="1180" Height="740"
+        MinWidth="980" MinHeight="650"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        AllowDrop="True"
+        Drop="OnWindowDrop"
+        DragOver="OnWindowDragOver"
+        DragLeave="OnWindowDragLeave"
+        PreviewKeyDown="OnWindowKeyDown"
+        PreviewMouseMove="OnWindowMouseMove"
+        MouseLeave="OnWindowMouseLeave"
+        Background="{DynamicResource BgWindowBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        ResizeMode="CanResize">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </Window.Resources>
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="58" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="12"/>
+    </WindowChrome.WindowChrome>
+
+    <Border x:Name="RootFrame" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" Background="{DynamicResource BgWindowBrush}">
+        <Grid>
+            <!-- ==================== LAYER 0: FULL-BLEED PANORAMIC MINECRAFT SHADER ARTWORK (WITH SUBTLE PARALLAX) ==================== -->
+            <Grid x:Name="HomeWallpaperStage" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform ScaleX="1.03" ScaleY="1.03"/>
+                        <TranslateTransform x:Name="WallpaperParallaxShift" X="0" Y="0"/>
+                    </TransformGroup>
+                </Grid.RenderTransform>
+                <Image x:Name="ImgThemeWallpaper" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image x:Name="ImgCustomBg" Stretch="UniformToFill" Opacity="0.85" RenderOptions.BitmapScalingMode="HighQuality"/>
+            </Grid>
+
+            <!-- Delicate Atmospheric Particles (Foreground Parallax Depth Plane!) -->
+            <ctrl:BiomeBackdropControl x:Name="HomeBiomeBackdrop">
+                <ctrl:BiomeBackdropControl.RenderTransform>
+                    <TranslateTransform x:Name="ParticlesParallaxShift" X="0" Y="0"/>
+                </ctrl:BiomeBackdropControl.RenderTransform>
+            </ctrl:BiomeBackdropControl>
+
+            <!-- Soft Home Edge Scrims (Top & Bottom feather for effortless legibility) -->
+            <Grid x:Name="HeroScrimLayer" IsHitTestVisible="False">
+                <Border VerticalAlignment="Top" Height="96" Background="{DynamicResource HeroTopScrimBrush}"/>
+                <Border VerticalAlignment="Bottom" Height="118" Background="{DynamicResource HeroBottomScrimBrush}"/>
+            </Grid>
+
+            <!-- Frosted Atmospheric Blurred Backdrop Layer (Fades in smoothly on sub-pages!) -->
+            <Grid x:Name="SubpageBackdropLayer" Opacity="0" IsHitTestVisible="False">
+                <Image x:Name="ImgBlurredBackdrop" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Border Background="{DynamicResource BgGlassSubpageBrush}"/>
+            </Grid>
+
+            <!-- ==================== LAYER 1: UNIFIED CHROME + STAGE ==================== -->
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="60"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- ==================== FLOATING TRANSLUCENT TOP BAR ==================== -->
+                <Grid Grid.Row="0" Margin="24,0,16,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Minimal Brand Mark -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="26" Height="26" CornerRadius="8" Margin="0,0,10,0" Background="{DynamicResource AccentGradientBrush}">
+                            <Viewbox Width="15" Height="15">
+                                <Canvas Width="24" Height="24">
+                                    <Polygon Points="12,2 21,7 12,12 3,7" Fill="#FFFFFF"/>
+                                    <Polygon Points="3,7 12,12 12,22 3,17" Fill="#D1FAE5"/>
+                                    <Polygon Points="21,7 12,12 12,22 21,17" Fill="#A7F3D0"/>
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                        <TextBlock Text="AetherMC" FontSize="15.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <!-- Center: Floating Frosted Glass Navigation Capsule WITH GPU GLIDING PILL -->
+                    <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Background="{DynamicResource TopNavCapsuleBrush}"
+                            BorderBrush="{DynamicResource CardHairlineBrush}" BorderThickness="1"
+                            CornerRadius="21" Padding="4" WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Grid x:Name="NavCapsuleHost">
+                            <Border x:Name="TopNavGlidePill" Height="34" Width="76" CornerRadius="17"
+                                    Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    IsHitTestVisible="False"/>
+                            <StackPanel x:Name="TopNavTabsPanel" Orientation="Horizontal">
+                                <RadioButton x:Name="NavHome" GroupName="MainNav" Content="启动" Tag="{StaticResource IconHome}" Style="{StaticResource TopNavCapsuleRadioButton}" IsChecked="True" Checked="OnNavChecked"/>
+                                <RadioButton x:Name="NavVersions" GroupName="MainNav" Content="版本" Tag="{StaticResource IconLayers}" Style="{StaticResource TopNavCapsuleRadioButton}" Checked="OnNavChecked"/>
+                                <RadioButton x:Name="NavDownloads" GroupName="MainNav" Content="下载" Tag="{StaticResource IconDownload}" Style="{StaticResource TopNavCapsuleRadioButton}" Checked="OnNavChecked"/>
+                                <RadioButton x:Name="NavServers" GroupName="MainNav" Content="联机" Tag="{StaticResource IconServer}" Style="{StaticResource TopNavCapsuleRadioButton}" Checked="OnNavChecked"/>
+                                <RadioButton x:Name="NavSettings" GroupName="MainNav" Content="设置" Tag="{StaticResource IconSliders}" Style="{StaticResource TopNavCapsuleRadioButton}" Checked="OnNavChecked"/>
+                                <RadioButton x:Name="NavAccounts" GroupName="MainNav" Visibility="Collapsed" Checked="OnNavChecked"/>
+                                <RadioButton x:Name="NavConsole" GroupName="MainNav" Visibility="Collapsed" Checked="OnNavChecked"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Right: Calm Frosted Utility Capsule + Window Controls (Zero developer telemetry noise!) -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Border Background="{DynamicResource TopNavCapsuleBrush}" BorderBrush="{DynamicResource CardHairlineBrush}" BorderThickness="1"
+                                CornerRadius="18" Padding="5,2" Margin="0,0,10,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Player Studio Quick Pill -->
+                                <Button x:Name="BtnTopAccountPill" ToolTip="账号与 3D 角色" Click="OnOpenAccountsPageClick" Style="{StaticResource GhostIconButton}" Padding="7,4" Margin="0,0,2,0">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Image x:Name="ImgTopAvatar" Width="20" Height="20" Stretch="Uniform" Margin="0,0,6,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        <TextBlock x:Name="TxtTopAccountName" Text="登录" FontSize="12" MaxWidth="82" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- Console / Log Icon (Only surfaces when game running/crashed; always reachable via Ctrl+L or Settings) -->
+                                <Button x:Name="BtnConsoleToggle" ToolTip="查看运行日志 (Ctrl+L)" Click="OnOpenConsolePageClick" Style="{StaticResource GhostIconButton}" Padding="6,5" Margin="0,0,1,0" Visibility="Collapsed">
+                                    <Viewbox Width="13.5" Height="13.5">
+                                        <Canvas Width="24" Height="24">
+                                            <Path Data="{StaticResource IconTerminal}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+
+                                <!-- Download Queue Icon -->
+                                <Button x:Name="BtnQueueToggle" ToolTip="下载任务" Click="OnToggleQueueDrawerClick" Style="{StaticResource GhostIconButton}" Padding="6,5" Margin="0,0,1,0">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="13.5" Height="13.5">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="{StaticResource IconQueue}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                        <TextBlock x:Name="TxtQueuePill" Text="" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="4,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- Light / Dark Theme Toggle -->
+                                <Button x:Name="BtnLightDarkToggle" ToolTip="切换深色 / 浅色" Click="OnQuickToggleLightDarkClick" Style="{StaticResource GhostIconButton}" Padding="6,5">
+                                    <Viewbox Width="13.5" Height="13.5">
+                                        <Canvas Width="24" Height="24">
+                                            <Path Data="{StaticResource IconSun}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{DynamicResource TopNavCapsuleBrush}" BorderBrush="{DynamicResource CardHairlineBrush}" BorderThickness="1" CornerRadius="14" Padding="2">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="─" Style="{StaticResource CaptionButton}" Width="30" Height="26" Click="OnMinimizeClick"/>
+                                <Button x:Name="BtnMaxRestore" Content="☐" Style="{StaticResource CaptionButton}" Width="30" Height="26" Click="OnMaxRestoreClick"/>
+                                <Button Content="✕" Style="{StaticResource CaptionCloseButton}" Width="30" Height="26" Click="OnCloseClick"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- ==================== MAIN CONTENT STAGE ==================== -->
+                <Grid Grid.Row="1">
+
+                    <!-- ==================== PAGE 1: FULL-BLEED CINEMATIC HOME STAGE ==================== -->
+                    <Grid x:Name="PageHome" Margin="28,14,28,28">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="356"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- LEFT: FLOATING FROSTED GLASS LAUNCH DOCK (Pure-vector layered soft ambient shadow -> 0 D3D9 shader bloat!) -->
+                        <Grid Grid.Column="0" MaxHeight="660" VerticalAlignment="Stretch">
+                            <Border CornerRadius="26" Margin="-5,-3,-5,-8" Background="#10000000" IsHitTestVisible="False"/>
+                            <Border CornerRadius="24" Margin="-2,-1,-2,-4" Background="#18000000" IsHitTestVisible="False"/>
+                            <Border Style="{StaticResource GlassDockBorder}" IsHitTestVisible="False"/>
+                            <Border Background="Transparent" CornerRadius="22" Padding="20">
+                                <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- TOP: Interactive 3D Rotatable Character + Account Identity -->
+                                <Grid Grid.Row="0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <ctrl:Skin3DViewportControl x:Name="HomeSkin3D" Grid.Row="0" Margin="0,0,0,4"/>
+
+                                    <StackPanel Grid.Row="1" HorizontalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,6">
+                                            <TextBlock x:Name="TxtHomeAccountName" Text="未登录" FontSize="17" FontWeight="Bold" Cursor="Hand" MouseLeftButtonUp="OnHomeAccountHeaderClick"/>
+                                            <Border x:Name="BadgeHomeAccountType" Background="{DynamicResource AccentSoftBrush}" CornerRadius="6" Padding="7,1.5" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                                <TextBlock x:Name="TxtHomeAccountBadge" Text="微软" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- Logged-out: Compact 1-row quick login pills -->
+                                        <StackPanel x:Name="PanelHomeQuickLoginPills" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,2">
+                                            <Button Content="微软登录" Style="{StaticResource PrimaryButton}" Padding="13,5" FontSize="12" Margin="0,0,6,0" Click="OnQuickMicrosoftLoginClick"/>
+                                            <Button Content="离线" Style="{StaticResource SecondaryButton}" Padding="11,5" FontSize="12" Margin="0,0,6,0" Click="OnToggleQuickOfflineBarClick"/>
+                                            <Button Content="外置" Style="{StaticResource SecondaryButton}" Padding="11,5" FontSize="12" Click="OnQuickYggdrasilLoginClick"/>
+                                        </StackPanel>
+
+                                        <!-- Logged-in: Quiet Account Switcher Combo + Manage -->
+                                        <StackPanel x:Name="PanelHomeAccountSwitch" Orientation="Horizontal" HorizontalAlignment="Center" Visibility="Collapsed">
+                                            <ComboBox x:Name="CmbHomeAccounts" Width="154" DisplayMemberPath="Username" Margin="0,0,6,0" SelectionChanged="OnHomeAccountChanged"/>
+                                            <Button Content="切换账号" Style="{StaticResource SecondaryButton}" Padding="11,5" FontSize="12" Click="OnOpenAccountsPageClick"/>
+                                        </StackPanel>
+
+                                        <!-- Collapsible Inline Offline Username Input (Hidden by default -> Zero Clutter!) -->
+                                        <Grid x:Name="PanelQuickOfflineBar" Margin="0,10,0,0" Width="264" Visibility="Collapsed">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid Grid.Column="0">
+                                                <TextBox x:Name="TxtQuickOfflineName" KeyDown="OnQuickOfflineKeyDown"/>
+                                                <TextBlock Text="输入玩家名，回车登录" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtQuickOfflineName}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Grid>
+                                            <Button Grid.Column="1" Content="确定" Style="{StaticResource PrimaryButton}" Padding="12,6" Margin="6,0,0,0" Click="OnQuickOfflineLoginClick"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- MIDDLE: Minimal Clean Version Switcher (Zero Tech Clutter) -->
+                                <StackPanel Grid.Row="1" Margin="0,16,0,16">
+                                    <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14"/>
+
+                                    <ComboBox x:Name="CmbHomeVersions" DisplayMemberPath="Id" SelectionChanged="OnHomeVersionChanged"/>
+                                    <Button x:Name="BtnHomeQuickInstallLatest" Content="安装最新正式版" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Click="OnQuickInstallLatestReleaseClick"/>
+
+                                    <TextBlock x:Name="TxtHomeVersionSub" Text="" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="3,7,3,0" TextTrimming="CharacterEllipsis"/>
+
+                                    <!-- Quick-Play Pinned Server Chip -->
+                                    <Border x:Name="BadgeQuickPlay" Background="#28A855F7" CornerRadius="8" Padding="9,4" Margin="0,8,0,0" Visibility="Collapsed">
+                                        <Grid>
+                                            <TextBlock x:Name="TxtQuickPlayBadge" Text="" FontSize="11.5" Foreground="#D8B4FE" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            <Button Content="✕" Background="Transparent" BorderThickness="0" Foreground="#D8B4FE" FontSize="10" HorizontalAlignment="Right" Padding="6,0,0,0" Cursor="Hand" Click="OnClearQuickPlayClick"/>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+
+                                <!-- BOTTOM: Sculpted Hero Launch CTA + Prominent Companion Directory Switcher -->
+                                <StackPanel Grid.Row="2">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Button x:Name="BtnLaunchGame" Grid.Column="0" Style="{StaticResource LaunchButton}" Height="54" Padding="14,12" Click="OnLaunchGameClick"
+                                                MouseEnter="OnLaunchBtnMouseEnter" MouseLeave="OnLaunchBtnMouseLeave">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Viewbox Width="15" Height="15" Margin="0,0,8,0">
+                                                    <Canvas Width="24" Height="24"><Path Data="{StaticResource IconPlay}" Fill="#FFFFFF"/></Canvas>
+                                                </Viewbox>
+                                                <TextBlock x:Name="TxtLaunchBtnLabel" Text="启动游戏" FontSize="15.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                            </StackPanel>
+                                        </Button>
+
+                                        <Button x:Name="BtnHomeMcDirSwitch" Grid.Column="1" Height="54" MinWidth="110" MaxWidth="128" Margin="8,0,0,0"
+                                                Click="OnShowMcDirMenuClick" Cursor="Hand" ToolTip="切换或添加游戏目录 (.minecraft)">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                    <Setter Property="BorderThickness" Value="1.2"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                                                        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="10,6">
+                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonSecondaryHoverBrush}"/>
+                                                                    </Trigger>
+                                                                    <Trigger Property="IsPressed" Value="True">
+                                                                        <Setter TargetName="Bd" Property="Opacity" Value="0.86"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </Style>
+                                            </Button.Style>
+                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                    <Viewbox Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                        <Canvas Width="24" Height="24"><Path Data="{StaticResource IconFolder}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.1" StrokeLineJoin="Round"/></Canvas>
+                                                    </Viewbox>
+                                                    <TextBlock Text="游戏目录" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                    <TextBlock Text=" ▾" FontSize="11" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <TextBlock x:Name="TxtHomeMcDirName" Text="官方默认目录" FontSize="10.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AccentBrush}" Margin="0,2.5,0,0"
+                                                           HorizontalAlignment="Center" MaxWidth="104" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </Grid>
+
+                                    <Button x:Name="BtnKillGame" Content="停止运行" Style="{StaticResource DangerButton}" Margin="0,8,0,0" Visibility="Collapsed" Click="OnKillGameClick"/>
+
+                                    <StackPanel x:Name="PanelHomeLaunchProgress" Margin="0,12,0,0" Visibility="Collapsed">
+                                        <Grid Margin="0,0,0,5">
+                                            <TextBlock x:Name="TxtHomeLaunchStage" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="TxtHomeLaunchPercent" Text="0%" HorizontalAlignment="Right" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold"/>
+                                        </Grid>
+                                        <ProgressBar x:Name="PrgHomeLaunch" Maximum="100" Value="0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <!-- RIGHT: PURE UNOBSTRUCTED SCENIC VIEWPORT + MINIMAL FLOATING CORNER DOCK -->
+                        <Grid Grid.Column="1" Margin="24,0,0,0">
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                    Background="{DynamicResource TopNavCapsuleBrush}" BorderBrush="{DynamicResource CardHairlineBrush}" BorderThickness="1"
+                                    CornerRadius="15" Padding="5,4">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource GhostIconButton}" Padding="11,6" Click="OnOpenFriendRoomFromHomeClick">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconWifi}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+                                            <TextBlock Text="好友联机" FontSize="12"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource GhostIconButton}" Padding="11,6" Click="OnOpenUniversalImportClick">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconPackage}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.9" StrokeLineJoin="Round"/></Canvas></Viewbox>
+                                            <TextBlock Text="导入整合包" FontSize="12"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource GhostIconButton}" Padding="11,6" Click="OnHomeOpenFolderClick">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconFolder}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.9" StrokeLineJoin="Round"/></Canvas></Viewbox>
+                                            <TextBlock Text="游戏目录" FontSize="12"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ==================== PAGE 2: VERSIONS (EDITORIAL MASTER-DETAIL) ==================== -->
+                    <Grid x:Name="PageVersions" Margin="28,12,28,24" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,16">
+                            <TextBlock Text="版本" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button Content="导入整合包" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="OnOpenUniversalImportClick"/>
+                                <Button x:Name="BtnSwitchMcDir" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Click="OnShowMcDirMenuClick" ToolTip="切换或管理游戏目录 (.minecraft)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconFolder}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.9" StrokeLineJoin="Round"/></Canvas></Viewbox>
+                                        <TextBlock x:Name="TxtVerMcDirShort" Text="游戏目录" FontSize="12" MaxWidth="136" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text=" ▾" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button ToolTip="刷新" Style="{StaticResource GhostIconButton}" Click="OnRefreshVersionsClick">
+                                    <Viewbox Width="15" Height="15"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconRefresh}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Grid.Row="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="248"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left Borderless Instance List + Quick Multi-Directory Switcher -->
+                            <Border Grid.Column="0" Style="{StaticResource CardBorder}" Padding="10">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0" Margin="2,0,2,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox x:Name="CmbVersionsMcDir" Grid.Column="0" DisplayMemberPath="ComboLabel" SelectionChanged="OnVersionsMcDirComboChanged" ToolTip="切换游戏目录 (.minecraft)"/>
+                                        <Button x:Name="BtnAddMcDirQuick" Grid.Column="1" Content="+" Style="{StaticResource SecondaryButton}" Padding="9,5" Margin="6,0,0,0" FontWeight="Bold" ToolTip="添加新的 .minecraft 游戏目录" Click="OnAddMcDirClick"/>
+                                    </Grid>
+
+                                    <Grid Grid.Row="1">
+                                        <ListBox x:Name="LstLocalVersions" SelectionChanged="OnLocalVersionSelected">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Id}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding CompactSubtitle}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                        <StackPanel x:Name="PanelEmptyVersionsHint" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                                            <TextBlock Text="当前目录暂无版本" Foreground="{DynamicResource TextMutedBrush}" FontSize="13" HorizontalAlignment="Center" Margin="0,0,0,10"/>
+                                            <Button Content="下载版本" Style="{StaticResource PrimaryButton}" Click="OnGoDownloadCoreClick"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+
+                            <!-- Right Clean Detail Canvas (Only 2 Header Actions + Editorial Underline Tabs!) -->
+                            <Border Grid.Column="2" Style="{StaticResource CardBorder}" Padding="22,18">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0" Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,14,0">
+                                            <TextBlock x:Name="TxtSelectedVerTitle" Text="选择版本" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="TxtSelectedVerMeta" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="启动" Style="{StaticResource PrimaryButton}" Padding="18,8" Margin="0,0,8,0" Click="OnLaunchSelectedVersionClick"/>
+                                            <Button x:Name="BtnVerMoreActions" Style="{StaticResource SecondaryButton}" Padding="10,8" ToolTip="更多操作" Click="OnOpenVersionMoreMenuClick">
+                                                <Button.ContextMenu>
+                                                    <ContextMenu x:Name="MenuVersionMore">
+                                                        <MenuItem Header="补全缺失文件" Click="OnRepairSelectedVersionClick"/>
+                                                        <MenuItem Header="复制此版本" Click="OnDuplicateSelectedVersionClick"/>
+                                                        <MenuItem Header="打包便携整合包 (.zip)" Click="OnExportVersionZipClick"/>
+                                                        <MenuItem Header="导出启动脚本 (.bat)" Click="OnExportBatScriptClick"/>
+                                                        <MenuItem Header="打开最新崩溃报告" Click="OnOpenLatestCrashReportClick"/>
+                                                        <MenuItem Header="打开游戏目录" Click="OnOpenSelectedGameDirClick"/>
+                                                        <MenuItem Header="删除此版本" Foreground="#F87171" Click="OnDeleteSelectedVersionClick"/>
+                                                    </ContextMenu>
+                                                </Button.ContextMenu>
+                                                <Viewbox Width="16" Height="16"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconMore}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="2.2" StrokeStartLineCap="Round"/></Canvas></Viewbox>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Editorial Underline Tabs -->
+                                    <Border Grid.Row="1" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,14">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="VerTabMods" GroupName="VerSubTab" Content="模组" Style="{StaticResource UnderlineTabRadioButton}" IsChecked="True" Checked="OnVerSubTabChanged"/>
+                                            <RadioButton x:Name="VerTabSaves" GroupName="VerSubTab" Content="存档" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnVerSubTabChanged"/>
+                                            <RadioButton x:Name="VerTabPacks" GroupName="VerSubTab" Content="资源与光影" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnVerSubTabChanged"/>
+                                            <RadioButton x:Name="VerTabShots" GroupName="VerSubTab" Content="截图" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnVerSubTabChanged"/>
+                                            <RadioButton x:Name="VerTabSettings" GroupName="VerSubTab" Content="设置" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnVerSubTabChanged"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Mods (With Animated Toggle Switches!) -->
+                                    <Grid x:Name="VerPanelMods" Grid.Row="2">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBox x:Name="TxtLocalModFilter" TextChanged="OnLocalModFilterChanged"/>
+                                                <TextBlock Text="筛选模组..." Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtLocalModFilter}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                </TextBlock>
+                                            </Grid>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                <Button x:Name="BtnUpdateAllMods" Content="全部更新" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0" Visibility="Collapsed" Click="OnUpdateAllModsClick"/>
+                                                <Button Content="+ 添加" Style="{StaticResource SecondaryButton}" Margin="0,0,6,0" Click="OnImportModClick"/>
+                                                <Button Content="下载模组" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0" Click="OnGoDownloadModsClick"/>
+                                                <Button x:Name="BtnModsMore" Style="{StaticResource GhostIconButton}" ToolTip="更多" Click="OnOpenModsMoreMenuClick">
+                                                    <Button.ContextMenu>
+                                                        <ContextMenu>
+                                                            <MenuItem Header="检查模组更新 (Modrinth)" Click="OnCheckModUpdatesClick"/>
+                                                            <MenuItem Header="全部启用" Click="OnEnableAllModsClick"/>
+                                                            <MenuItem Header="全部禁用" Click="OnDisableAllModsClick"/>
+                                                            <MenuItem Header="打开 mods 目录" Click="OnOpenModsFolderClick"/>
+                                                        </ContextMenu>
+                                                    </Button.ContextMenu>
+                                                    <Viewbox Width="15" Height="15"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconMore}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="2.2" StrokeStartLineCap="Round"/></Canvas></Viewbox>
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Grid.Row="1">
+                                            <ListBox x:Name="LstVersionMods">
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Text="{Binding ModVersion}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding FileName}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Button Content="更新" Style="{StaticResource ActiveChipButton}" Margin="0,0,10,0"
+                                                                        Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}"
+                                                                        ToolTip="{Binding LatestVersionLabel}" Tag="{Binding}" Click="OnUpdateSingleModClick"/>
+                                                                <CheckBox Style="{StaticResource ToggleSwitchCheckBox}" IsChecked="{Binding IsEnabled, Mode=OneWay}" Tag="{Binding}" Click="OnToggleModClick" Margin="0,0,8,0"/>
+                                                                <Button Content="删除" Style="{StaticResource GhostIconButton}" Foreground="#F87171" Padding="8,4" FontSize="12" Tag="{Binding}" Click="OnDeleteModClick"/>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                            <TextBlock x:Name="PanelEmptyModsHint" Text="暂无模组，可直接拖入 .jar 或点击上方下载" Foreground="{DynamicResource TextMutedBrush}" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                        </Grid>
+                                    </Grid>
+
+                                    <!-- Saves -->
+                                    <Grid x:Name="VerPanelSaves" Grid.Row="2" Visibility="Collapsed">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <Button Content="打开存档目录" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Margin="0,0,0,10" Click="OnOpenSavesFolderClick"/>
+                                        <Grid Grid.Row="1">
+                                            <ListBox x:Name="LstVersionSaves">
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid>
+                                                            <StackPanel VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding FolderName}" FontWeight="SemiBold" FontSize="14"/>
+                                                                <TextBlock Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,2,0,0">
+                                                                    <Run Text="{Binding SizeText, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding LastModified, StringFormat=yyyy-MM-dd HH:mm, Mode=OneWay}"/>
+                                                                </TextBlock>
+                                                            </StackPanel>
+                                                            <Button Content="备份 ZIP" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Tag="{Binding}" Click="OnBackupSaveClick"/>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                            <TextBlock x:Name="TxtEmptySavesHint" Text="暂无存档" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                        </Grid>
+                                    </Grid>
+
+                                    <!-- Resource Packs & Shaders -->
+                                    <Grid x:Name="VerPanelPacks" Grid.Row="2" Visibility="Collapsed">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="16"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Grid.Column="0">
+                                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                            <Grid Margin="0,0,0,8">
+                                                <TextBlock Text="资源包" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                                                <Button Content="目录" Style="{StaticResource GhostIconButton}" HorizontalAlignment="Right" Click="OnOpenResourcePacksFolderClick"/>
+                                            </Grid>
+                                            <Grid Grid.Row="1">
+                                                <ListBox x:Name="LstResourcePacks"/>
+                                                <TextBlock x:Name="TxtEmptyResourcePacksHint" Text="暂无资源包" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                            </Grid>
+                                        </Grid>
+                                        <Grid Grid.Column="2">
+                                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                            <Grid Margin="0,0,0,8">
+                                                <TextBlock Text="光影包" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                                                <Button Content="目录" Style="{StaticResource GhostIconButton}" HorizontalAlignment="Right" Click="OnOpenShaderPacksFolderClick"/>
+                                            </Grid>
+                                            <Grid Grid.Row="1">
+                                                <ListBox x:Name="LstShaderPacks"/>
+                                                <TextBlock x:Name="TxtEmptyShaderPacksHint" Text="暂无光影包" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                            </Grid>
+                                        </Grid>
+                                    </Grid>
+
+                                    <!-- Screenshots Gallery -->
+                                    <Grid x:Name="VerPanelShots" Grid.Row="2" Visibility="Collapsed">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <Button Content="打开截图目录" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Margin="0,0,0,10" Click="OnOpenScreenshotsFolderClick"/>
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                            <Grid>
+                                                <ItemsControl x:Name="LstScreenshots">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Width="188" CornerRadius="12" Background="{DynamicResource BgInputBrush}" Margin="0,0,12,12" ClipToBounds="True" Cursor="Hand" MouseLeftButtonUp="OnOpenScreenshotClick" Tag="{Binding}">
+                                                                <StackPanel>
+                                                                    <Image Source="{Binding Thumbnail}" Height="106" Stretch="UniformToFill"/>
+                                                                    <TextBlock Text="{Binding FileName}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="9,6" TextTrimming="CharacterEllipsis"/>
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <TextBlock x:Name="TxtEmptyShotsHint" Text="暂无截图（游戏内按 F2 截图）" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,60,0,0" Visibility="Collapsed"/>
+                                            </Grid>
+                                        </ScrollViewer>
+                                    </Grid>
+
+                                    <!-- Version Settings -->
+                                    <ScrollViewer x:Name="VerPanelSettings" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel MaxWidth="460" HorizontalAlignment="Left">
+                                            <TextBlock Text="重命名" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                                <TextBox x:Name="TxtVerRename" Width="260"/>
+                                                <Button Content="应用" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="OnRenameVersionClick"/>
+                                            </StackPanel>
+
+                                            <CheckBox x:Name="ChkVerIsolate" Style="{StaticResource ToggleSwitchCheckBox}" Content="开启版本隔离" Margin="0,0,0,16"/>
+
+                                            <TextBlock Text="独立 Java (可选)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                            <ComboBox x:Name="CmbVerJavaOverride" Width="320" HorizontalAlignment="Left" Margin="0,0,0,14"/>
+
+                                            <TextBlock Text="独立最大内存 (MB，留空跟随全局)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                            <TextBox x:Name="TxtVerMaxMem" Width="180" HorizontalAlignment="Left" Margin="0,0,0,14"/>
+
+                                            <TextBlock Text="独立 JVM 参数" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                            <TextBox x:Name="TxtVerExtraJvm" Width="420" HorizontalAlignment="Left" Margin="0,0,0,16"/>
+
+                                            <Button Content="保存设置" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Padding="22,8" Click="OnSaveVersionSettingsClick"/>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ==================== PAGE 3: DOWNLOAD CENTER (CORE+BUNDLER & MODRINTH/CURSEFORGE) ==================== -->
+                    <Grid x:Name="PageDownloads" Margin="28,12,28,24" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Clean Editorial Underline Sub-Nav + Segmented Platform Switch -->
+                        <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,16">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                    <RadioButton x:Name="DlTabCore" GroupName="DlSubTab" Content="游戏版本" Style="{StaticResource UnderlineTabRadioButton}" IsChecked="True" Checked="OnDlTabChanged"/>
+                                    <RadioButton x:Name="DlTabMods" GroupName="DlSubTab" Content="模组" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnDlTabChanged"/>
+                                    <RadioButton x:Name="DlTabModpacks" GroupName="DlSubTab" Content="整合包" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnDlTabChanged"/>
+                                    <RadioButton x:Name="DlTabResourcePacks" GroupName="DlSubTab" Content="资源包" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnDlTabChanged"/>
+                                    <RadioButton x:Name="DlTabShaders" GroupName="DlSubTab" Content="光影" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnDlTabChanged"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,6">
+                                    <Border x:Name="PanelSourceSwitch" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="2" Margin="0,0,10,0" Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="SrcModrinth" GroupName="ResSource" Content="Modrinth" Style="{StaticResource PillTabRadioButton}" IsChecked="True" Checked="OnResourceSourceChanged"/>
+                                            <RadioButton x:Name="SrcCurseForge" GroupName="ResSource" Content="CurseForge" Style="{StaticResource PillTabRadioButton}" Checked="OnResourceSourceChanged"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Button x:Name="BtnDlPickMcDir" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnShowMcDirMenuClick" ToolTip="切换或添加游戏下载目录 (.minecraft)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconFolder}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.9" StrokeLineJoin="Round"/></Canvas></Viewbox>
+                                            <TextBlock x:Name="TxtDlMcDirShort" Text="下载目录" FontSize="12" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text=" ▾" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Content="导入整合包" Style="{StaticResource SecondaryButton}" Click="OnOpenUniversalImportClick"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- DL Panel A: Core + 3x2 Loader Cards + Bilingual Mod/Shader Bundler -->
+                        <Grid x:Name="DlPanelCore" Grid.Row="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="454"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left: Borderless Version Selector -->
+                            <Border Grid.Column="0" Style="{StaticResource CardBorder}" Padding="16">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid Grid.Column="0">
+                                            <TextBox x:Name="TxtCoreSearch" TextChanged="OnCoreFilterChanged"/>
+                                            <TextBlock Text="搜索版本号..." Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtCoreSearch}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                        <ComboBox x:Name="CmbCoreTypeFilter" Grid.Column="1" Width="96" Margin="8,0,0,0" SelectionChanged="OnCoreFilterChanged">
+                                            <ComboBoxItem Content="正式版" IsSelected="True"/>
+                                            <ComboBoxItem Content="全部"/>
+                                            <ComboBoxItem Content="快照"/>
+                                            <ComboBoxItem Content="远古"/>
+                                        </ComboBox>
+                                        <Button Grid.Column="2" ToolTip="刷新版本列表" Style="{StaticResource GhostIconButton}" Margin="6,0,0,0" Click="OnRefreshCoreManifestClick">
+                                            <Viewbox Width="15" Height="15"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconRefresh}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+                                        </Button>
+                                    </Grid>
+
+                                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Button Content="最新" Tag="" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnQuickCoreVersionJump"/>
+                                        <Button Content="1.21.4" Tag="1.21.4" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnQuickCoreVersionJump"/>
+                                        <Button Content="1.21.1" Tag="1.21.1" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnQuickCoreVersionJump"/>
+                                        <Button Content="1.20.1" Tag="1.20.1" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnQuickCoreVersionJump"/>
+                                        <Button Content="1.19.2" Tag="1.19.2" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnQuickCoreVersionJump"/>
+                                        <Button Content="1.12.2" Tag="1.12.2" Style="{StaticResource ChipButton}" Click="OnQuickCoreVersionJump"/>
+                                    </StackPanel>
+
+                                    <ListBox x:Name="LstRemoteVersions" Grid.Row="2" SelectionChanged="OnRemoteVersionSelected">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Id}" FontSize="14.5" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding NonReleaseTypeLabel}" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1" Text="{Binding ReleaseDateText}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </Grid>
+                            </Border>
+
+                            <!-- Right: Sculpted Instance Assembler + Mod/Shader Bundler -->
+                            <Border Grid.Column="2" Style="{StaticResource CardBorder}" Padding="20,18">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TxtSelectedCoreLabel" Text="选择版本" FontSize="20" FontWeight="Bold" Margin="0,0,0,12"/>
+
+                                            <TextBlock Text="版本名称" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                            <TextBox x:Name="TxtCustomInstallName" Margin="0,0,0,14"/>
+
+                                            <TextBlock Text="模组加载器" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,7"/>
+                                            <UniformGrid Columns="3" Margin="0,0,0,6">
+                                                <RadioButton x:Name="LdVanilla" GroupName="LoaderPick" Tag="Vanilla" Style="{StaticResource LoaderCardRadioButton}" IsChecked="True" Checked="OnLoaderCardChecked">
+                                                    <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="#10B981" Margin="0,0,6,0"/><TextBlock Text="原版"/></StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="LdFabric" GroupName="LoaderPick" Tag="Fabric" Style="{StaticResource LoaderCardRadioButton}" Checked="OnLoaderCardChecked">
+                                                    <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="#E2C799" Margin="0,0,6,0"/><TextBlock Text="Fabric"/></StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="LdNeoForge" GroupName="LoaderPick" Tag="NeoForge" Style="{StaticResource LoaderCardRadioButton}" Checked="OnLoaderCardChecked">
+                                                    <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="#F97316" Margin="0,0,6,0"/><TextBlock Text="NeoForge"/></StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="LdForge" GroupName="LoaderPick" Tag="Forge" Style="{StaticResource LoaderCardRadioButton}" Checked="OnLoaderCardChecked">
+                                                    <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="#60A5FA" Margin="0,0,6,0"/><TextBlock Text="Forge"/></StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="LdQuilt" GroupName="LoaderPick" Tag="Quilt" Style="{StaticResource LoaderCardRadioButton}" Checked="OnLoaderCardChecked">
+                                                    <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="#C084FC" Margin="0,0,6,0"/><TextBlock Text="Quilt"/></StackPanel>
+                                                </RadioButton>
+                                                <RadioButton x:Name="LdOptiFine" GroupName="LoaderPick" Tag="OptiFine" Style="{StaticResource LoaderCardRadioButton}" Checked="OnLoaderCardChecked">
+                                                    <StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Fill="#F43F5E" Margin="0,0,6,0"/><TextBlock Text="OptiFine"/></StackPanel>
+                                                </RadioButton>
+                                            </UniformGrid>
+
+                                            <StackPanel x:Name="PanelLoaderVersionPicker" Visibility="Collapsed" Margin="0,0,0,12">
+                                                <TextBlock x:Name="TxtLoaderVerLabel" Text="加载器版本" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                                <ComboBox x:Name="CmbLoaderVersions" DisplayMemberPath="DisplayText" SelectionChanged="OnLoaderVersionPicked"/>
+                                            </StackPanel>
+
+                                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,4,0,14"/>
+
+                                            <Grid Margin="0,0,0,8">
+                                                <TextBlock x:Name="TxtBundledHeader" Text="附带模组 / 光影 / 资源包" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                <Button x:Name="BtnClearBundled" Content="清空" Style="{StaticResource ChipButton}" HorizontalAlignment="Right" Visibility="Collapsed" Click="OnClearBundledAddonsClick"/>
+                                            </Grid>
+
+                                            <WrapPanel x:Name="PanelQuickPresets" Margin="0,0,0,10"/>
+
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox x:Name="CmbInlineAddonType" Grid.Column="0" Width="76" Margin="0,0,6,0">
+                                                    <ComboBoxItem Content="模组" Tag="mod" IsSelected="True"/>
+                                                    <ComboBoxItem Content="光影" Tag="shader"/>
+                                                    <ComboBoxItem Content="资源包" Tag="resourcepack"/>
+                                                </ComboBox>
+                                                <Grid Grid.Column="1">
+                                                    <TextBox x:Name="TxtInlineAddonSearch" KeyDown="OnInlineAddonKeyDown"/>
+                                                    <TextBlock Text="搜模组 / 光影（如 机械动力 / 钠 / BSL）" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtInlineAddonSearch}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                                <Button Grid.Column="2" Content="搜" Style="{StaticResource SecondaryButton}" Padding="12,7" Margin="6,0,0,0" Click="OnInlineAddonSearchClick"/>
+                                            </Grid>
+
+                                            <ItemsControl x:Name="LstInlineAddonResults" Margin="0,0,0,8" Visibility="Collapsed">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{DynamicResource BgInputBrush}" CornerRadius="9" Padding="8,6" Margin="0,0,0,5">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="34"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource ButtonSecondaryBgBrush}" ClipToBounds="True">
+                                                                    <Image Source="{Binding LoadedIcon}" Stretch="UniformToFill"/>
+                                                                </Border>
+                                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,8,0">
+                                                                    <TextBlock Text="{Binding DisplayTitle}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Text="{Binding DownloadsText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5"/>
+                                                                </StackPanel>
+                                                                <Button Grid.Column="2" Content="+ 添加" Style="{StaticResource ChipButton}" Tag="{Binding}" Click="OnAddInlineAddonClick"/>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <ItemsControl x:Name="LstBundledAddons" Margin="0,2,0,8">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{DynamicResource ButtonSecondaryBgBrush}" CornerRadius="8" Padding="9,6" Margin="0,0,0,5">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="4" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding TypeBadge}" Foreground="{Binding TypeBadgeColor}" FontSize="10.5" FontWeight="SemiBold"/>
+                                                                </Border>
+                                                                <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                                <Button Grid.Column="2" Content="✕" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMutedBrush}" Cursor="Hand" Padding="6,0" Tag="{Binding}" Click="OnRemoveBundledAddonClick"/>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </ScrollViewer>
+
+                                    <Button x:Name="BtnStartCoreInstall" Grid.Row="1" Content="开始安装" Style="{StaticResource PrimaryButton}" Height="44" Margin="0,12,0,0" Click="OnStartCoreInstallClick"/>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <!-- DL Panel B: Modrinth + CurseForge Dual-Source Borderless Browser -->
+                        <Border x:Name="DlPanelModrinth" Grid.Row="1" Style="{StaticResource CardBorder}" Padding="18" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0" Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="118"/>
+                                        <ColumnDefinition Width="122"/>
+                                        <ColumnDefinition Width="98"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Grid.Column="0">
+                                        <TextBox x:Name="TxtModrinthSearch" KeyDown="OnModrinthSearchKeyDown" TextChanged="OnModrinthSearchTextChanged"/>
+                                        <TextBlock Text="支持中英文搜索（如 机械动力、钠、暮色森林、农夫乐事、BSL）" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtModrinthSearch}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                    <ComboBox x:Name="CmbModrinthMcVer" Grid.Column="1" Margin="8,0,0,0"/>
+                                    <ComboBox x:Name="CmbModrinthLoader" Grid.Column="2" Margin="8,0,0,0">
+                                        <ComboBoxItem Content="全部加载器" Tag="" IsSelected="True"/>
+                                        <ComboBoxItem Content="fabric" Tag="fabric"/>
+                                        <ComboBoxItem Content="neoforge" Tag="neoforge"/>
+                                        <ComboBoxItem Content="forge" Tag="forge"/>
+                                        <ComboBoxItem Content="quilt" Tag="quilt"/>
+                                    </ComboBox>
+                                    <ComboBox x:Name="CmbModrinthSort" Grid.Column="3" Margin="8,0,0,0">
+                                        <ComboBoxItem Content="下载量" Tag="downloads" IsSelected="True"/>
+                                        <ComboBoxItem Content="相关度" Tag="relevance"/>
+                                        <ComboBoxItem Content="最新" Tag="updated"/>
+                                    </ComboBox>
+                                    <Button Grid.Column="4" Content="搜索" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="OnModrinthSearchClick"/>
+                                </Grid>
+
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+                                    <Button Content="匹配当前版本" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnMatchCurrentVersionChipClick"/>
+                                    <Button Content="性能优化" Tag="钠" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnModrinthQuickTagClick"/>
+                                    <Button Content="机械动力" Tag="机械动力" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnModrinthQuickTagClick"/>
+                                    <Button Content="小地图" Tag="小地图" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnModrinthQuickTagClick"/>
+                                    <Button Content="光影" Tag="光影" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnModrinthQuickTagClick"/>
+                                    <Button Content="重置" Style="{StaticResource ChipButton}" Click="OnResetModrinthFiltersClick"/>
+                                </StackPanel>
+
+                                <Grid Grid.Row="2">
+                                    <ListBox x:Name="LstModrinthResults" MouseDoubleClick="OnModrinthItemDoubleClick">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="52"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Width="44" Height="44" CornerRadius="11" Background="{DynamicResource ButtonSecondaryBgBrush}" ClipToBounds="True" VerticalAlignment="Center">
+                                                        <Image Source="{Binding LoadedIcon}" Stretch="UniformToFill"/>
+                                                    </Border>
+                                                    <StackPanel Grid.Column="1" Margin="12,0,14,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding DisplayTitle}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding DisplayDescription}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,3,0,4"/>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding DownloadsText}" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,12,0"/>
+                                                            <TextBlock Text="{Binding Author}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" Content="安装" Style="{StaticResource PrimaryButton}" Padding="16,7" VerticalAlignment="Center" Tag="{Binding}" Click="OnOpenModDetailClick"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <TextBlock x:Name="TxtModrinthEmptyHint" Text="加载中..." Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                </Grid>
+
+                                <Grid Grid.Row="3" Margin="0,10,0,0">
+                                    <TextBlock x:Name="TxtModrinthPageInfo" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button x:Name="BtnModrinthPrev" Content="上一页" Style="{StaticResource SecondaryButton}" Padding="12,5" Margin="0,0,8,0" Click="OnModrinthPrevPageClick"/>
+                                        <Button x:Name="BtnModrinthNext" Content="下一页" Style="{StaticResource SecondaryButton}" Padding="12,5" Click="OnModrinthNextPageClick"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- ==================== PAGE 4: MULTIPLAYER (FRIEND ROOMS + SERVERS) ==================== -->
+                    <Grid x:Name="PageServers" Margin="28,12,28,24" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Top Editorial Sub-Tabs + Live Account Mode Pill -->
+                        <Grid Grid.Row="0" Margin="0,0,0,12">
+                            <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" VerticalAlignment="Bottom"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                <RadioButton x:Name="MpTabFriendRoom" GroupName="MpSubTab" Content="好友联机" Style="{StaticResource UnderlineTabRadioButton}" IsChecked="True" Checked="OnMpSubTabChanged"/>
+                                <RadioButton x:Name="MpTabServers" GroupName="MpSubTab" Content="服务器" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnMpSubTabChanged"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,8">
+                                <Button x:Name="BtnMpAccountChip" Style="{StaticResource ChipButton}" Margin="0,0,8,0" Click="OnOpenAccountsPageClick" ToolTip="切换正版 / 离线账号">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="DotMpAccountStatus" Width="7" Height="7" Fill="#10B981" Margin="0,0,7,0"/>
+                                        <TextBlock x:Name="TxtMpAccountChip" Text="未登录" FontSize="11.5"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="BtnRefreshServersTop" Content="刷新状态" Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Click="OnPingAllServersClick"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Auto-hiding Warning Banner when Offline Account has Chinese / Invalid Characters -->
+                        <Border x:Name="PanelMpInvalidNameBanner" Grid.Row="1" Background="#28F59E0B" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="11" Padding="14,9" Margin="0,0,0,12" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="TxtMpInvalidNameWarn" Text="" Foreground="#FBBF24" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                <Button Grid.Column="1" Content="一键改为英文名" Style="{StaticResource PrimaryButton}" Padding="12,5" FontSize="12" Click="OnFixInvalidMpUsernameClick"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- SUB-TAB 1: ILLUSTRATED FRIEND CO-OP LOBBY (OFFICIAL + OFFLINE) -->
+                        <Grid x:Name="MpPanelFriendRoom" Grid.Row="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="18"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- LEFT HERO CARD: HOST ROOM (房主创建房间) -->
+                            <Border Grid.Column="0" Style="{StaticResource CardBorder}" Padding="0" ClipToBounds="True">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="148"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Bespoke Campfire Co-op Art Banner (ImageBrush -> razor-sharp anti-aliased rounded corners!) -->
+                                    <Border Grid.Row="0" CornerRadius="15,15,0,0">
+                                        <Border.Background>
+                                            <ImageBrush x:Name="BrushCoopHostHero" Stretch="UniformToFill" AlignmentY="Center"/>
+                                        </Border.Background>
+                                        <Grid>
+                                            <Border CornerRadius="15,15,0,0">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                        <GradientStop Color="#000A0E12" Offset="0"/>
+                                                        <GradientStop Color="#380A0E12" Offset="0.46"/>
+                                                        <GradientStop Color="#D60B1015" Offset="1"/>
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                            <Border x:Name="BadgeHostLive" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14"
+                                                    Background="#B810161B" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse x:Name="DotHostLive" Width="7" Height="7" Fill="#94A3B8" Margin="0,0,6,0"/>
+                                                    <TextBlock x:Name="TxtHostLiveBadge" Text="等待开房" FontSize="11" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Bottom" Margin="20,0,20,14">
+                                                <TextBlock Text="创建房间" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                                <TextBlock Text="国内 P2P 低延迟打洞 · IPv6 直连 · 自动发现局域网" FontSize="12" Foreground="#CBD5E1" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Host Body -->
+                                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="20,14,20,18">
+                                        <Grid>
+                                            <!-- State A: Setup & Launch Room -->
+                                            <StackPanel x:Name="PanelHostSetup">
+                                                <!-- Domestic Low-Latency Engine Selector -->
+                                                <Grid Margin="0,0,0,10">
+                                                    <Border HorizontalAlignment="Left" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="2">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <RadioButton x:Name="ModeP2P" GroupName="HostMode" Content="国内 P2P" Style="{StaticResource PillTabRadioButton}" IsChecked="True" Checked="OnHostModeChanged"/>
+                                                            <RadioButton x:Name="ModeIpv6" GroupName="HostMode" Content="IPv6 直连" Style="{StaticResource PillTabRadioButton}" Checked="OnHostModeChanged"/>
+                                                            <RadioButton x:Name="ModeRelay" GroupName="HostMode" Content="公网中转" Style="{StaticResource PillTabRadioButton}" Checked="OnHostModeChanged"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <TextBlock x:Name="TxtHostModeHint" Text="正在测速国内节点..." FontSize="11.5" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+
+                                                <!-- Live Auto-Detected Minecraft LAN World Banner -->
+                                                <Border x:Name="PanelDetectedLanBox" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="11" Padding="12,9" Margin="0,0,0,11">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <Ellipse x:Name="DotLanScan" Width="7" Height="7" Fill="#94A3B8" Margin="0,0,7,0"/>
+                                                                <TextBlock x:Name="TxtDetectedLanTitle" Text="正在监听游戏内局域网世界..." FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                            </StackPanel>
+                                                            <TextBlock x:Name="TxtDetectedLanSub" Text="进游戏点「对局域网开放」将自动填入端口，也可手动输入" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="14,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                        <Button x:Name="BtnUseDetectedLan" Grid.Column="1" Content="填入" Style="{StaticResource ChipButton}" Visibility="Collapsed" Click="OnUseDetectedLanPortClick"/>
+                                                    </Grid>
+                                                </Border>
+
+                                                <!-- Port + Room Name -->
+                                                <Grid Margin="0,0,0,11">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="120"/>
+                                                        <ColumnDefinition Width="10"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="本地端口" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                                        <TextBox x:Name="TxtHostLocalPort" Text="25565"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="房间名称（选填）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                                        <Grid>
+                                                            <TextBox x:Name="TxtHostRoomName"/>
+                                                            <TextBlock Text="例如：周末生存服" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                                                <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtHostRoomName}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <!-- Official + Offline Compatibility Toggle + 1-Click Helper -->
+                                                <Border Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="11" Padding="12,9" Margin="0,0,0,13">
+                                                    <StackPanel>
+                                                        <CheckBox x:Name="ChkHostAllowOffline" Style="{StaticResource ToggleSwitchCheckBox}" Content="允许离线好友加入（正版 + 离线互通）" IsChecked="True"
+                                                                  Checked="OnHostOfflineToggleChanged" Unchecked="OnHostOfflineToggleChanged"/>
+                                                        <Grid x:Name="PanelOfflineHelperRow" Margin="0,9,0,0">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock x:Name="TxtOfflineHelperStatus" Text="检查当前版本离线互通组件..." FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+                                                            <Button x:Name="BtnInstallOfflineHelper" Grid.Column="1" Content="一键安装" Style="{StaticResource ChipButton}" Visibility="Collapsed" Click="OnInstallOfflineLanHelperClick"/>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <Button x:Name="BtnStartHostRoom" Style="{StaticResource PrimaryButton}" Height="44" Click="OnStartHostRoomClick">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Viewbox Width="15" Height="15" Margin="0,0,8,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconWifi}" Stroke="#FFFFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
+                                                        <TextBlock x:Name="TxtStartHostBtnLabel" Text="一键开启联机房间" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
+
+                                            <!-- State B: Live Active Room Control -->
+                                            <StackPanel x:Name="PanelHostActive" Visibility="Collapsed">
+                                                <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,0,0,12">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Margin="0,0,10,0">
+                                                            <TextBlock Text="专属联机邀请码" FontSize="11" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold"/>
+                                                            <TextBlock x:Name="TxtHostInviteCode" Text="AE-..." FontFamily="Consolas" FontSize="15.5" FontWeight="Bold" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                        <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Padding="14,8" Click="OnCopyHostInviteClick">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconCopy}" Stroke="#FFFFFF" StrokeThickness="2" StrokeLineJoin="Round"/></Canvas></Viewbox>
+                                                                <TextBlock Text="复制邀请" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold"/>
+                                                            </StackPanel>
+                                                        </Button>
+                                                    </Grid>
+                                                </Border>
+
+                                                <Border Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="11" Padding="12,10" Margin="0,0,0,12">
+                                                    <StackPanel>
+                                                        <Grid Margin="0,0,0,8">
+                                                            <StackPanel>
+                                                                <TextBlock Text="公网直连地址（异地好友可用）" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                                <TextBlock x:Name="TxtHostPublicAddr" Text="" FontFamily="Consolas" FontSize="12.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                            </StackPanel>
+                                                            <Button Content="复制" Style="{StaticResource ChipButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnCopyHostPublicAddrClick"/>
+                                                        </Grid>
+                                                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,8"/>
+                                                        <Grid>
+                                                            <StackPanel>
+                                                                <TextBlock Text="同局域网直连（同 Wi-Fi 零延迟）" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                                <TextBlock x:Name="TxtHostLanAddr" Text="" FontFamily="Consolas" FontSize="12.5" Margin="0,2,0,0"/>
+                                                            </StackPanel>
+                                                            <Button Content="复制" Style="{StaticResource ChipButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnCopyHostLanAddrClick"/>
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <TextBlock x:Name="TxtHostRoomMeta" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,0,0,12"/>
+
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="10"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Button Grid.Column="0" Content="刷新线路" Style="{StaticResource SecondaryButton}" Height="40" Click="OnRefreshHostRoomClick"/>
+                                                    <Button Grid.Column="2" Content="关闭房间" Style="{StaticResource DangerButton}" Height="40" Click="OnStopHostRoomClick"/>
+                                                </Grid>
+                                            </StackPanel>
+                                        </Grid>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+
+                            <!-- RIGHT HERO CARD: JOIN FRIEND ROOM (好友加入房间) -->
+                            <Border Grid.Column="2" Style="{StaticResource CardBorder}" Padding="0" ClipToBounds="True">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="148"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Bespoke Glowing Portal Art Banner (ImageBrush -> razor-sharp rounded corners!) -->
+                                    <Border Grid.Row="0" CornerRadius="15,15,0,0">
+                                        <Border.Background>
+                                            <ImageBrush x:Name="BrushCoopJoinHero" Stretch="UniformToFill" AlignmentY="Center"/>
+                                        </Border.Background>
+                                        <Grid>
+                                            <Border CornerRadius="15,15,0,0">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                        <GradientStop Color="#000A0E12" Offset="0"/>
+                                                        <GradientStop Color="#380A0E12" Offset="0.46"/>
+                                                        <GradientStop Color="#D60B1015" Offset="1"/>
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                            <Border x:Name="BadgeGuestLive" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14"
+                                                    Background="#B810161B" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse x:Name="DotGuestLive" Width="7" Height="7" Fill="#94A3B8" Margin="0,0,6,0"/>
+                                                    <TextBlock x:Name="TxtGuestLiveBadge" Text="等待加入" FontSize="11" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Bottom" Margin="20,0,20,14">
+                                                <TextBlock Text="加入房间" FontSize="20" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                                <TextBlock Text="粘贴邀请码或地址 · 正版与离线均可直连" FontSize="12" Foreground="#CBD5E1" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Guest Body -->
+                                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="20,16,20,18">
+                                        <StackPanel>
+                                            <TextBlock Text="邀请码或联机地址" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                                            <Grid Margin="0,0,0,12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid Grid.Column="0">
+                                                    <TextBox x:Name="TxtJoinInviteInput" TextChanged="OnJoinInviteInputChanged" KeyDown="OnJoinInviteKeyDown"/>
+                                                    <TextBlock Text="粘贴 AE- 邀请码、地址或整段聊天消息" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtJoinInviteInput}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                                <Button Grid.Column="1" Content="粘贴" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="OnPasteInviteClick"/>
+                                            </Grid>
+
+                                            <!-- Live Decoded Preview & Ping Status -->
+                                            <Border x:Name="PanelJoinPreview" Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="11" Padding="12,10" Margin="0,0,0,14" Visibility="Collapsed">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Margin="0,0,8,0">
+                                                        <TextBlock x:Name="TxtJoinDecodedAddr" Text="" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock x:Name="TxtJoinDecodedMeta" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="测速" Style="{StaticResource ChipButton}" VerticalAlignment="Center" Click="OnProbeJoinInviteClick"/>
+                                                </Grid>
+                                            </Border>
+
+                                            <!-- Active Joined Local Bridge Strip -->
+                                            <Border x:Name="PanelGuestActive" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="11" Padding="12,10" Margin="0,0,0,14" Visibility="Collapsed">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Margin="0,0,8,0">
+                                                        <TextBlock Text="已同步到游戏内「多人游戏 → 局域网世界」" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                        <TextBlock x:Name="TxtGuestBridgeAddr" Text="" FontFamily="Consolas" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="断开" Style="{StaticResource DangerButton}" Padding="10,5" VerticalAlignment="Center" Click="OnStopJoinedRoomClick"/>
+                                                </Grid>
+                                            </Border>
+
+                                            <Button x:Name="BtnJoinAndLaunch" Style="{StaticResource PrimaryButton}" Height="44" Margin="0,0,0,10" Click="OnJoinAndLaunchClick">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Viewbox Width="14" Height="14" Margin="0,0,8,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconPlay}" Fill="#FFFFFF"/></Canvas></Viewbox>
+                                                    <TextBlock x:Name="TxtJoinLaunchBtnLabel" Text="启动游戏并直连进房" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="10"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Button x:Name="BtnConnectLanBridge" Grid.Column="0" Style="{StaticResource SecondaryButton}" Height="38" Click="OnConnectGuestBridgeClick">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Viewbox Width="13" Height="13" Margin="0,0,6,0"><Canvas Width="24" Height="24"><Path Data="{StaticResource IconLink}" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round"/></Canvas></Viewbox>
+                                                        <TextBlock Text="映射到局域网（游戏已打开）" FontSize="12.5"/>
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="2" Content="收藏" Style="{StaticResource SecondaryButton}" Height="38" Padding="14,0" Click="OnSaveInviteToServersClick"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <!-- SUB-TAB 2: FAVORITE SERVERS LIST -->
+                        <Grid x:Name="MpPanelServers" Grid.Row="2" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <Border Grid.Row="0" Style="{StaticResource CardBorder}" Padding="14" Margin="0,0,0,14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="180"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Grid.Column="0" Margin="0,0,10,0">
+                                        <TextBox x:Name="TxtNewServerName"/>
+                                        <TextBlock Text="名称" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtNewServerName}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                    <Grid Grid.Column="1" Margin="0,0,10,0">
+                                        <TextBox x:Name="TxtNewServerAddr" KeyDown="OnNewServerKeyDown"/>
+                                        <TextBlock Text="服务器地址（如 mc.hypixel.net）" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtNewServerAddr}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                    <Button Grid.Column="2" Content="+ 添加" Style="{StaticResource PrimaryButton}" Click="OnAddServerClick"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="14">
+                                <Grid>
+                                    <ListBox x:Name="LstServers">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel Margin="0,0,14,0">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <!-- Native Minecraft 4-bar Ping Signal Indicator -->
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,10,2">
+                                                                <Border Width="3" Height="5" CornerRadius="1" Background="{Binding SignalBar1}" Margin="0,0,1.5,0" VerticalAlignment="Bottom"/>
+                                                                <Border Width="3" Height="8" CornerRadius="1" Background="{Binding SignalBar2}" Margin="0,0,1.5,0" VerticalAlignment="Bottom"/>
+                                                                <Border Width="3" Height="11" CornerRadius="1" Background="{Binding SignalBar3}" Margin="0,0,1.5,0" VerticalAlignment="Bottom"/>
+                                                                <Border Width="3" Height="14" CornerRadius="1" Background="{Binding SignalBar4}" VerticalAlignment="Bottom"/>
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding Address}" Foreground="{DynamicResource TextMutedBrush}" FontFamily="Consolas" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="{Binding StatusBadgeText}" Foreground="{Binding StatusBadgeColor}" FontSize="11.5" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="{Binding PlayersText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding MotdText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="26,4,0,0" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="直连" Style="{StaticResource PrimaryButton}" Padding="14,6" Margin="0,0,6,0" Tag="{Binding}" Click="OnDirectJoinServerClick"/>
+                                                        <Button Content="设为默认" Style="{StaticResource SecondaryButton}" Padding="10,6" Margin="0,0,6,0" Tag="{Binding}" Click="OnPinServerQuickPlayClick"/>
+                                                        <Button Content="删除" Style="{StaticResource GhostIconButton}" Foreground="#F87171" Padding="10,6" Tag="{Binding}" Click="OnDeleteServerClick"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <StackPanel x:Name="TxtServersEmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                                        <TextBlock Text="暂无收藏服务器" FontSize="14.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,12"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Button Content="+ Hypixel" Tag="Hypixel|mc.hypixel.net" Style="{StaticResource ChipButton}" Margin="0,0,8,0" Click="OnAddPresetServerClick"/>
+                                            <Button Content="+ Wynncraft" Tag="Wynncraft|play.wynncraft.com" Style="{StaticResource ChipButton}" Margin="0,0,8,0" Click="OnAddPresetServerClick"/>
+                                            <Button Content="+ 2b2t" Tag="2b2t|2b2t.org" Style="{StaticResource ChipButton}" Click="OnAddPresetServerClick"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ==================== PAGE 5: ACCOUNTS & 360° 3D CHARACTER STUDIO ==================== -->
+                    <Grid x:Name="PageAccounts" Margin="28,12,28,24" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,16">
+                            <TextBlock Text="账号与角色" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <StackPanel x:Name="PanelAccountHeaderActions" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="+ 微软正版" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="OnQuickMicrosoftLoginClick"/>
+                                <Button Content="+ 离线" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnAddOfflineDialogClick"/>
+                                <Button Content="+ 外置" Style="{StaticResource SecondaryButton}" Click="OnQuickYggdrasilLoginClick"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Grid.Row="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="332"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Left: Populated List OR Inviting 3-Method Quick Login Cards when empty! -->
+                            <Border Grid.Column="0" Style="{StaticResource CardBorder}" Padding="18">
+                                <Grid>
+                                    <ListBox x:Name="LstAccounts" SelectionChanged="OnAccountSelectionChanged">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Username}" FontSize="15" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding TypeDisplayName}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="使用" Style="{StaticResource PrimaryButton}" Padding="12,5" Margin="0,0,6,0" Tag="{Binding}" Click="OnSetActiveAccountClick"/>
+                                                        <Button Content="刷新" Style="{StaticResource SecondaryButton}" Padding="10,5" Margin="0,0,6,0" Tag="{Binding}" Click="OnRefreshAccountTokenClick"/>
+                                                        <Button Content="删除" Style="{StaticResource GhostIconButton}" Foreground="#F87171" Padding="10,5" Tag="{Binding}" Click="OnDeleteAccountClick"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+
+                                    <!-- Non-Empty Inviting Login Choices when 0 accounts exist -->
+                                    <StackPanel x:Name="PanelEmptyAccountsCards" VerticalAlignment="Center" MaxWidth="360" Visibility="Collapsed">
+                                        <TextBlock Text="添加游戏账号" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,18"/>
+                                        <Button Style="{StaticResource PrimaryButton}" Height="46" Margin="0,0,0,10" Click="OnQuickMicrosoftLoginClick">
+                                            <TextBlock Text="微软正版登录" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                                        </Button>
+                                        <Button Style="{StaticResource SecondaryButton}" Height="44" Margin="0,0,0,10" Click="OnAddOfflineDialogClick">
+                                            <TextBlock Text="离线登录" FontSize="13.5"/>
+                                        </Button>
+                                        <Button Style="{StaticResource SecondaryButton}" Height="44" Click="OnQuickYggdrasilLoginClick">
+                                            <TextBlock Text="外置皮肤站 (Yggdrasil)" FontSize="13.5"/>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Right: Interactive 360° Drag-to-Rotate 3D Character Studio with Conservatory Backdrop -->
+                            <Border Grid.Column="2" Style="{StaticResource CardBorder}" Padding="0" ClipToBounds="True">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Bespoke Glass Conservatory Studio Stage behind 3D Character (ImageBrush -> crisp rounded corners!) -->
+                                    <Border Grid.Row="0" CornerRadius="13" Margin="12,12,12,0" BorderBrush="{DynamicResource CardHairlineBrush}" BorderThickness="1">
+                                        <Border.Background>
+                                            <ImageBrush x:Name="BrushStudioBackdrop" Stretch="UniformToFill" Opacity="0.82"/>
+                                        </Border.Background>
+                                        <Grid>
+                                            <Border CornerRadius="12" IsHitTestVisible="False">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                        <GradientStop Color="#0C0A0E14" Offset="0"/>
+                                                        <GradientStop Color="#2E0A0E14" Offset="0.68"/>
+                                                        <GradientStop Color="#AA0B1016" Offset="1"/>
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                            <ctrl:Skin3DViewportControl x:Name="AccountsSkin3D" Margin="8,8,8,4"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <StackPanel Grid.Row="1" Margin="20,6,20,12">
+                                        <TextBlock x:Name="TxtPreviewAccountName" Text="Steve" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                        <CheckBox x:Name="ChkAccountSlimModel" Content="纤细手臂 (Alex)" Style="{StaticResource ToggleSwitchCheckBox}"
+                                                  HorizontalAlignment="Center" Margin="0,8,0,0" Visibility="Collapsed"
+                                                  Checked="OnAccountSlimModelToggled" Unchecked="OnAccountSlimModelToggled"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="2" Margin="20,0,20,20">
+                                        <Grid x:Name="PanelOfflineRenameRow" Margin="0,0,0,8" Visibility="Collapsed">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Grid Grid.Column="0">
+                                                <TextBox x:Name="TxtRenameOfflineAcc"/>
+                                                <TextBlock Text="修改离线英文名 (3~16位)" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtRenameOfflineAcc}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                </TextBlock>
+                                            </Grid>
+                                            <Button Grid.Column="1" Content="改名" Style="{StaticResource SecondaryButton}" Padding="11,7" Margin="6,0,0,0" Click="OnRenameOfflineAccountClick"/>
+                                        </Grid>
+                                        <Button Content="选择本地皮肤 PNG" Style="{StaticResource SecondaryButton}" Margin="0,0,0,8" Click="OnSetSelectedAccountLocalSkinClick"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Grid Grid.Column="0">
+                                                <TextBox x:Name="TxtFetchSkinName" KeyDown="OnFetchSkinKeyDown"/>
+                                                <TextBlock Text="按正版名拉取皮肤" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtFetchSkinName}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                </TextBlock>
+                                            </Grid>
+                                            <Button Grid.Column="1" Content="获取" Style="{StaticResource PrimaryButton}" Padding="13,7" Margin="6,0,0,0" Click="OnFetchOnlineSkinClick"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ==================== PAGE 6: SPLIT MACOS/FLUENT SETTINGS ==================== -->
+                    <Grid x:Name="PageSettings" Margin="28,12,28,24" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="178"/>
+                            <ColumnDefinition Width="18"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left Clean Settings Category Rail -->
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="设置" FontSize="22" FontWeight="Bold" Margin="12,0,0,16"/>
+                            <RadioButton x:Name="SetTabTheme" GroupName="SetCat" Content="外观与主题" Style="{StaticResource SettingsNavRadioButton}" IsChecked="True" Checked="OnSettingsTabChanged"/>
+                            <RadioButton x:Name="SetTabJavaMem" GroupName="SetCat" Content="Java 与内存" Style="{StaticResource SettingsNavRadioButton}" Checked="OnSettingsTabChanged"/>
+                            <RadioButton x:Name="SetTabDownload" GroupName="SetCat" Content="下载与镜像" Style="{StaticResource SettingsNavRadioButton}" Checked="OnSettingsTabChanged"/>
+                            <RadioButton x:Name="SetTabGame" GroupName="SetCat" Content="游戏与隔离" Style="{StaticResource SettingsNavRadioButton}" Checked="OnSettingsTabChanged"/>
+                        </StackPanel>
+
+                        <!-- Right Settings Surface -->
+                        <Border Grid.Column="2" Style="{StaticResource CardBorder}" Padding="26,22">
+                            <Grid>
+                                <!-- SubTab 1: Appearance & 5 Wallpaper Themes -->
+                                <ScrollViewer x:Name="SetPanelTheme" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel>
+                                        <TextBlock Text="场景主题" FontSize="16" FontWeight="Bold" Margin="0,0,0,14"/>
+                                        <UniformGrid Columns="3" Margin="0,0,0,22">
+                                            <RadioButton x:Name="ThemeObsidian" GroupName="VisualThemeGroup" Tag="ObsidianFrost" Checked="OnSelectThemePresetChecked" Style="{StaticResource ThemeWallpaperCardRadioButton}" Margin="0,0,12,12">
+                                                <StackPanel>
+                                                    <Border Height="102" CornerRadius="9" ClipToBounds="True" Background="#12181B">
+                                                        <Image x:Name="ImgThumbObsidian" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    </Border>
+                                                    <TextBlock Text="翡翠幽谷" FontSize="13" FontWeight="SemiBold" Margin="6,8,6,4"/>
+                                                </StackPanel>
+                                            </RadioButton>
+
+                                            <RadioButton x:Name="ThemeSakura" GroupName="VisualThemeGroup" Tag="SakuraDawn" Checked="OnSelectThemePresetChecked" Style="{StaticResource ThemeWallpaperCardRadioButton}" Margin="0,0,12,12">
+                                                <StackPanel>
+                                                    <Border Height="102" CornerRadius="9" ClipToBounds="True" Background="#FCEFF4">
+                                                        <Image x:Name="ImgThumbSakura" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    </Border>
+                                                    <TextBlock Text="绯樱庭院" FontSize="13" FontWeight="SemiBold" Margin="6,8,6,4"/>
+                                                </StackPanel>
+                                            </RadioButton>
+
+                                            <RadioButton x:Name="ThemeEnder" GroupName="VisualThemeGroup" Tag="EnderTwilight" Checked="OnSelectThemePresetChecked" Style="{StaticResource ThemeWallpaperCardRadioButton}" Margin="0,0,0,12">
+                                                <StackPanel>
+                                                    <Border Height="102" CornerRadius="9" ClipToBounds="True" Background="#141022">
+                                                        <Image x:Name="ImgThumbEnder" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    </Border>
+                                                    <TextBlock Text="末地星穹" FontSize="13" FontWeight="SemiBold" Margin="6,8,6,4"/>
+                                                </StackPanel>
+                                            </RadioButton>
+
+                                            <RadioButton x:Name="ThemeOcean" GroupName="VisualThemeGroup" Tag="OceanMonument" Checked="OnSelectThemePresetChecked" Style="{StaticResource ThemeWallpaperCardRadioButton}" Margin="0,0,12,0">
+                                                <StackPanel>
+                                                    <Border Height="102" CornerRadius="9" ClipToBounds="True" Background="#0A1B22">
+                                                        <Image x:Name="ImgThumbOcean" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    </Border>
+                                                    <TextBlock Text="深海神殿" FontSize="13" FontWeight="SemiBold" Margin="6,8,6,4"/>
+                                                </StackPanel>
+                                            </RadioButton>
+
+                                            <RadioButton x:Name="ThemeMica" GroupName="VisualThemeGroup" Tag="MicaNative" Checked="OnSelectThemePresetChecked" Style="{StaticResource ThemeWallpaperCardRadioButton}" Margin="0,0,12,0">
+                                                <StackPanel>
+                                                    <Border Height="102" CornerRadius="9" ClipToBounds="True">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                                <GradientStop Color="#1E293B" Offset="0"/>
+                                                                <GradientStop Color="#0F172A" Offset="0.5"/>
+                                                                <GradientStop Color="#1E3A5F" Offset="1"/>
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                        <TextBlock Text="Mica" FontSize="18" FontWeight="Bold" Foreground="#88FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <TextBlock Text="Win11 云母" FontSize="13" FontWeight="SemiBold" Margin="6,8,6,4"/>
+                                                </StackPanel>
+                                            </RadioButton>
+
+                                            <!-- 6th Symmetrical Card: Custom Wallpaper Picker -->
+                                            <Button Click="OnChooseBgImageClick" Style="{StaticResource ThemeActionCardButton}">
+                                                <StackPanel>
+                                                    <Border Height="102" CornerRadius="9" ClipToBounds="True" Background="{DynamicResource ButtonSecondaryBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                                                        <Grid>
+                                                            <Image x:Name="ImgThumbCustom" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                            <StackPanel x:Name="PanelCustomThumbPlaceholder" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                                <Viewbox Width="22" Height="22" Margin="0,0,0,5">
+                                                                    <Canvas Width="24" Height="24"><Path Data="{StaticResource IconPlus}" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="2.2" StrokeStartLineCap="Round"/></Canvas>
+                                                                </Viewbox>
+                                                                <TextBlock Text="导入图片" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                    <TextBlock Text="自定义壁纸" FontSize="13" FontWeight="SemiBold" Margin="6,8,6,4"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </UniformGrid>
+
+                                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,4,0,18"/>
+
+                                        <TextBlock Text="强调色" FontSize="15" FontWeight="Bold" Margin="0,0,0,12"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                            <Button Background="#10B981" Tag="#10B981" ToolTip="翡翠绿" Click="OnAccentColorClick" Margin="0,0,10,0" Style="{StaticResource AccentDotButton}"/>
+                                            <Button Background="#38BDF8" Tag="#38BDF8" ToolTip="天穹蓝" Click="OnAccentColorClick" Margin="0,0,10,0" Style="{StaticResource AccentDotButton}"/>
+                                            <Button Background="#A855F7" Tag="#A855F7" ToolTip="末影紫" Click="OnAccentColorClick" Margin="0,0,10,0" Style="{StaticResource AccentDotButton}"/>
+                                            <Button Background="#E11D48" Tag="#E11D48" ToolTip="绯樱红" Click="OnAccentColorClick" Margin="0,0,10,0" Style="{StaticResource AccentDotButton}"/>
+                                            <Button Background="#F59E0B" Tag="#F59E0B" ToolTip="琥珀金" Click="OnAccentColorClick" Margin="0,0,10,0" Style="{StaticResource AccentDotButton}"/>
+                                            <Button Background="#14B8A6" Tag="#14B8A6" ToolTip="海晶青" Click="OnAccentColorClick" Style="{StaticResource AccentDotButton}"/>
+                                        </StackPanel>
+
+                                        <Grid x:Name="PanelCustomBgControls" Visibility="Collapsed">
+                                            <Button Content="恢复主题壁纸" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Click="OnClearBgImageClick"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <TextBlock Text="壁纸透明度" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                <Slider x:Name="SldBgOpacity" Width="150" Minimum="0.15" Maximum="1.0" Value="0.85" ValueChanged="OnBgOpacityChanged"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </ScrollViewer>
+
+                                <!-- SubTab 2: Java & Memory -->
+                                <ScrollViewer x:Name="SetPanelJavaMem" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,14">
+                                            <TextBlock Text="Java 运行时" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button Content="扫描" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnScanJavaClick"/>
+                                                <Button Content="浏览" Style="{StaticResource SecondaryButton}" Click="OnBrowseJavaClick"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <CheckBox x:Name="ChkAutoJava" Style="{StaticResource ToggleSwitchCheckBox}" Content="自动匹配兼容 Java" Margin="0,0,0,10" Checked="OnAutoJavaToggle" Unchecked="OnAutoJavaToggle"/>
+                                        <TextBlock x:Name="TxtAutoJavaSummary" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="2,0,0,14"/>
+                                        <ComboBox x:Name="CmbJavaList" DisplayMemberPath="DisplayName" Margin="0,0,0,14" SelectionChanged="OnJavaSelectionChanged"/>
+
+                                        <Grid Margin="0,0,0,22">
+                                            <TextBlock Text="一键安装便携版" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <Button x:Name="BtnJava25" Content="Java 25" Style="{StaticResource SecondaryButton}" Padding="12,5" Margin="0,0,6,0" Click="OnQuickInstallJava25Click"/>
+                                                <Button x:Name="BtnJava21" Content="Java 21" Style="{StaticResource SecondaryButton}" Padding="12,5" Margin="0,0,6,0" Click="OnQuickInstallJava21Click"/>
+                                                <Button x:Name="BtnJava17" Content="Java 17" Style="{StaticResource SecondaryButton}" Padding="12,5" Margin="0,0,6,0" Click="OnQuickInstallJava17Click"/>
+                                                <Button x:Name="BtnJava8" Content="Java 8" Style="{StaticResource SecondaryButton}" Padding="12,5" Click="OnQuickInstallJava8Click"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,20"/>
+
+                                        <Grid Margin="0,0,0,12">
+                                            <StackPanel>
+                                                <TextBlock Text="内存与 JVM 优化" FontSize="16" FontWeight="Bold"/>
+                                                <TextBlock x:Name="TxtSettingsRamTelemetry" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <Button Content="释放内存" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnTrimMemoryClick"/>
+                                        </Grid>
+
+                                        <CheckBox x:Name="ChkAutoMemory" Style="{StaticResource ToggleSwitchCheckBox}" Content="自动智能分配内存" Margin="0,0,0,14" Checked="OnAutoMemoryToggle" Unchecked="OnAutoMemoryToggle"/>
+
+                                        <Grid x:Name="PanelManualMemory" Margin="0,0,0,16">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="84"/></Grid.ColumnDefinitions>
+                                            <TextBlock Text="最大堆内存" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                            <Slider x:Name="SldMaxMemory" Grid.Column="1" Minimum="1024" Maximum="16384" TickFrequency="256" IsSnapToTickEnabled="True" VerticalAlignment="Center" ValueChanged="OnMaxMemorySliderChanged"/>
+                                            <TextBlock x:Name="TxtMaxMemoryVal" Grid.Column="2" Text="4096 MB" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                                <TextBlock Text="GC 预设" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                                <ComboBox x:Name="CmbJvmPreset" SelectionChanged="OnJvmPresetChanged">
+                                                    <ComboBoxItem Content="自动优化 (推荐)" Tag="AutoSmart"/>
+                                                    <ComboBoxItem Content="G1GC 调优" Tag="G1GcTuned"/>
+                                                    <ComboBoxItem Content="ZGC 低延迟" Tag="ZgcLowLatency"/>
+                                                    <ComboBoxItem Content="低内存模式" Tag="LowMemoryCompact"/>
+                                                    <ComboBoxItem Content="默认" Tag="VanillaDefault"/>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="附加 JVM 参数" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                                <TextBox x:Name="TxtExtraJvmArgs" LostFocus="OnSettingsTextLostFocus"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </ScrollViewer>
+
+                                <!-- SubTab 3: Download Directory List & Mirrors -->
+                                <ScrollViewer x:Name="SetPanelDownload" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                                    <StackPanel Margin="0,0,6,0">
+                                        <Grid Margin="0,0,0,12">
+                                            <StackPanel>
+                                                <TextBlock Text="游戏目录列表 (.minecraft)" FontSize="16" FontWeight="Bold"/>
+                                                <TextBlock x:Name="TxtMcDirListSummary" Text="支持管理多个 .minecraft 文件夹，点击任意条目即可切换" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button x:Name="BtnAddMcDirSettings" Content="+ 添加目录" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0" Click="OnAddMcDirClick"/>
+                                                <Button Content="恢复默认" Style="{StaticResource GhostIconButton}" Click="OnResetMcDirDefaultClick"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Multi-Directory Cards -->
+                                        <ItemsControl x:Name="LstSettingsMcDirs" Margin="0,0,0,10">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border CornerRadius="11" Padding="13,10" Margin="0,0,0,8" BorderThickness="1">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="{DynamicResource BgInputBrush}"/>
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+
+                                                            <StackPanel Grid.Column="0" Cursor="Hand" Background="Transparent" Tag="{Binding}" MouseLeftButtonUp="OnMcDirCardClick" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center">
+                                                                        <Ellipse.Style>
+                                                                            <Style TargetType="Ellipse">
+                                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </Ellipse.Style>
+                                                                    </Ellipse>
+                                                                    <TextBlock Text="{Binding DisplayName}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                                    <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="6" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                                        <Border.Style>
+                                                                            <Style TargetType="Border">
+                                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </Border.Style>
+                                                                        <TextBlock Text="当前" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                                    </Border>
+                                                                    <Border Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding VersionCountBadge}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                                    </Border>
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding Path}" FontFamily="Consolas" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                                                            </StackPanel>
+
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Button Content="切换" Padding="10,5" FontSize="12" Margin="0,0,4,0" Tag="{Binding}" Click="OnActivateMcDirItemClick">
+                                                                    <Button.Style>
+                                                                        <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Button.Style>
+                                                                </Button>
+                                                                <Button Content="改名" Style="{StaticResource GhostIconButton}" Padding="9,5" FontSize="12" Margin="0,0,2,0" Tag="{Binding}" Click="OnStartRenameMcDirClick"/>
+                                                                <Button Content="打开" Style="{StaticResource GhostIconButton}" Padding="9,5" FontSize="12" Margin="0,0,2,0" Tag="{Binding}" Click="OnOpenMcDirItemClick"/>
+                                                                <Button Content="移除" Padding="9,5" FontSize="12" Foreground="#F87171" Tag="{Binding}" Click="OnRemoveMcDirItemClick" ToolTip="仅从列表移除，不会删除磁盘文件">
+                                                                    <Button.Style>
+                                                                        <Style TargetType="Button" BasedOn="{StaticResource GhostIconButton}">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding CanRemove}" Value="True">
+                                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Button.Style>
+                                                                </Button>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <!-- Inline Directory Alias Rename Bar -->
+                                        <Border x:Name="PanelRenameMcDirRow" Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,14" Visibility="Collapsed">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                    <TextBlock x:Name="TxtRenameMcDirPath" Text="" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,5" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBox x:Name="TxtRenameMcDirInput" KeyDown="OnRenameMcDirKeyDown"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                                    <Button Content="保存" Style="{StaticResource PrimaryButton}" Padding="12,7" Margin="0,0,6,0" Click="OnConfirmRenameMcDirClick"/>
+                                                    <Button Content="取消" Style="{StaticResource SecondaryButton}" Padding="10,7" Click="OnCancelRenameMcDirClick"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,4,0,16"/>
+
+                                        <Grid Margin="0,0,0,16">
+                                            <StackPanel>
+                                                <TextBlock Text="下载源与并发" FontSize="16" FontWeight="Bold"/>
+                                                <TextBlock x:Name="TxtMirrorPingDetail" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <Button x:Name="BtnTestMirrors" Content="测速" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnTestMirrorsClick"/>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,18">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                                <TextBlock Text="下载源" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                                <ComboBox x:Name="CmbMirrorMode" SelectionChanged="OnMirrorModeChanged">
+                                                    <ComboBoxItem Content="自动优选" Tag="Auto"/>
+                                                    <ComboBoxItem Content="BMCLAPI" Tag="BmclApi"/>
+                                                    <ComboBoxItem Content="官方源" Tag="Official"/>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1">
+                                                <Grid Margin="0,0,0,5">
+                                                    <TextBlock Text="并发线程" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                    <TextBlock x:Name="TxtConcurrencyVal" Text="64" HorizontalAlignment="Right" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                                </Grid>
+                                                <Slider x:Name="SldConcurrency" Minimum="8" Maximum="128" TickFrequency="8" IsSnapToTickEnabled="True" ValueChanged="OnConcurrencyChanged"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,16"/>
+
+                                        <Grid>
+                                            <CheckBox x:Name="ChkChunkedDownload" Style="{StaticResource ToggleSwitchCheckBox}" Content="大文件多线程分片与断点续传" Checked="OnSettingsAutoSave" Unchecked="OnSettingsAutoSave" VerticalAlignment="Center"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <TextBlock x:Name="TxtCacheSize" Text="" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                <Button Content="清理缓存" Style="{StaticResource SecondaryButton}" Click="OnClearCacheClick"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </ScrollViewer>
+
+                                <!-- SubTab 4: Game & Isolation -->
+                                <StackPanel x:Name="SetPanelGame" Visibility="Collapsed">
+                                    <TextBlock Text="游戏与隔离" FontSize="16" FontWeight="Bold" Margin="0,0,0,18"/>
+                                    <Grid Margin="0,0,0,18">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                            <TextBlock Text="版本隔离" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                            <ComboBox x:Name="CmbIsolationMode" SelectionChanged="OnIsolationModeChanged">
+                                                <ComboBoxItem Content="全部隔离 (推荐)" Tag="AllVersions"/>
+                                                <ComboBoxItem Content="仅模组版本" Tag="ModdedOnly"/>
+                                                <ComboBoxItem Content="关闭" Tag="Disabled"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="启动后行为" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                            <ComboBox x:Name="CmbAfterLaunch" SelectionChanged="OnAfterLaunchChanged">
+                                                <ComboBoxItem Content="清理内存并最小化" Tag="MinimizeAndTrimMemory"/>
+                                                <ComboBoxItem Content="保持显示" Tag="KeepVisible"/>
+                                                <ComboBoxItem Content="自动退出" Tag="ExitLauncher"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,18" VerticalAlignment="Center">
+                                        <TextBlock Text="游戏窗口大小" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <TextBox x:Name="TxtWinWidth" Width="82" LostFocus="OnSettingsTextLostFocus"/>
+                                        <TextBlock Text=" × " VerticalAlignment="Center" Margin="4,0"/>
+                                        <TextBox x:Name="TxtWinHeight" Width="82" LostFocus="OnSettingsTextLostFocus"/>
+                                        <CheckBox x:Name="ChkFullscreen" Style="{StaticResource ToggleSwitchCheckBox}" Content="全屏启动" Margin="20,0,0,0" VerticalAlignment="Center" Checked="OnSettingsAutoSave" Unchecked="OnSettingsAutoSave"/>
+                                    </StackPanel>
+
+                                    <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,16"/>
+
+                                    <Grid Margin="0,0,0,14">
+                                        <TextBlock Text="查看运行日志与崩溃诊断" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                                        <Button Content="打开日志" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Click="OnOpenConsolePageClick"/>
+                                    </Grid>
+
+                                    <Expander Header="高级选项" Foreground="{DynamicResource TextMutedBrush}" FontSize="12">
+                                        <Grid Margin="0,10,0,0">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Azure Client ID" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                            <TextBox x:Name="TxtCustomAzureId" Grid.Column="1" LostFocus="OnSettingsTextLostFocus"/>
+                                        </Grid>
+                                    </Expander>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- ==================== PAGE 7: COLOR-CODED CONSOLE & 1-CLICK CRASH DOCTOR ==================== -->
+                    <Grid x:Name="PageConsole" Margin="28,12,28,24" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,14">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="运行日志" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <CheckBox x:Name="ChkLogErrorsOnly" Style="{StaticResource ToggleSwitchCheckBox}" Content="仅警告/错误" Margin="20,0,0,0" VerticalAlignment="Center" Checked="OnLogFilterChanged" Unchecked="OnLogFilterChanged"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="复制" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnCopyLogsClick"/>
+                                <Button Content="导出" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnExportLogsClick"/>
+                                <Button Content="清空" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="OnClearLogsClick"/>
+                                <Button Content="停止游戏" Style="{StaticResource DangerButton}" Click="OnKillGameClick"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Border x:Name="PanelCrashBanner" Grid.Row="1" Background="#28EF4444" BorderBrush="#EF4444" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,0,12" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock x:Name="TxtCrashTitle" Text="" FontSize="14.5" FontWeight="Bold" Foreground="#F87171"/>
+                                    <TextBlock x:Name="TxtCrashExplain" Text="" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,3"/>
+                                    <TextBlock x:Name="TxtCrashFix" Text="" Foreground="#FBBF24" FontSize="12" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Button x:Name="BtnCrashQuickFix" Grid.Column="1" Content="一键修复" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center" Margin="14,0,0,0" Visibility="Collapsed" Click="OnCrashQuickFixClick"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Row="2" Background="{DynamicResource ConsoleBgBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="14" Padding="12">
+                            <Grid>
+                                <ListBox x:Name="LstConsoleLogs" Background="Transparent" BorderThickness="0">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="Padding" Value="2,1"/>
+                                            <Setter Property="Margin" Value="0"/>
+                                            <Setter Property="Background" Value="Transparent"/>
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Text}" Foreground="{Binding ColorHex}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap"/>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock x:Name="TxtConsoleEmptyHint" Text="启动游戏后在此显示实时日志与崩溃诊断" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- ==================== SLIDE-IN FLOATING DOWNLOAD QUEUE SHEET ==================== -->
+                    <Border x:Name="DrawerQueue" HorizontalAlignment="Right" Width="346" Margin="0,8,16,16" CornerRadius="18"
+                            Background="{DynamicResource BgDrawerBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
+                            Padding="18" Visibility="Collapsed">
+                        <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,0,0,14">
+                                <TextBlock Text="下载任务" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="清已完成" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnClearFinishedTasksClick"/>
+                                    <Button Content="✕" Style="{StaticResource CaptionButton}" Click="OnToggleQueueDrawerClick"/>
+                                </StackPanel>
+                            </Grid>
+                            <ListBox x:Name="LstDownloadQueue" Grid.Row="1">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,4">
+                                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,54,0"/>
+                                                <TextBlock Text="{Binding StatusLabel}" Foreground="{Binding StatusColor}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                            <TextBlock Text="{Binding Stage}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" TextTrimming="CharacterEllipsis" Margin="0,0,0,6"/>
+                                            <ProgressBar Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="5" Margin="0,0,0,4"/>
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding CountText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,0,8,0"/>
+                                                    <TextBlock Text="{Binding SpeedText}" Foreground="{DynamicResource AccentBrush}" FontSize="11" FontWeight="SemiBold"/>
+                                                </StackPanel>
+                                                <Button Content="取消" Background="Transparent" BorderThickness="0" Foreground="#EF4444" FontSize="11" HorizontalAlignment="Right" Cursor="Hand" Tag="{Binding}" Click="OnCancelSingleTaskClick" Visibility="{Binding CanCancel, Converter={StaticResource BoolToVis}}"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock x:Name="TxtQueueEmpty" Grid.Row="1" Text="暂无下载任务" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- ==================== CTRL+K SPOTLIGHT COMMAND PALETTE ==================== -->
+                    <Border x:Name="PanelCommandPalette" Background="#88000000" Visibility="Collapsed" MouseLeftButtonDown="OnCommandPaletteBackdropClick">
+                        <Border Width="520" MaxHeight="430" VerticalAlignment="Top" Margin="0,68,0,0"
+                                Background="{DynamicResource BgDrawerBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
+                                CornerRadius="18" Padding="14" MouseLeftButtonDown="OnCommandPaletteCardClick">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0" Margin="0,0,0,10">
+                                    <TextBox x:Name="TxtPaletteQuery" FontSize="14" Padding="12,9" TextChanged="OnPaletteQueryChanged" PreviewKeyDown="OnPaletteKeyDown"/>
+                                    <TextBlock Text="搜索版本、主题、操作，或输入模组名直接搜索... (Esc 关闭)" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtPaletteQuery}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                                <ListBox x:Name="LstPaletteItems" Grid.Row="1" MaxHeight="330" MouseDoubleClick="OnPaletteItemClick" PreviewMouseLeftButtonUp="OnPaletteItemClick">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
+                        </Border>
+                    </Border>
+
+                    <!-- ==================== DRAG-AND-DROP VISUAL OVERLAY ==================== -->
+                    <Border x:Name="DragDropOverlay" Background="#CC0E1318" Visibility="Collapsed" IsHitTestVisible="False">
+                        <Border HorizontalAlignment="Center" VerticalAlignment="Center" Padding="38,28" CornerRadius="20"
+                                Background="{DynamicResource BgDrawerBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Viewbox Width="34" Height="34" Margin="0,0,0,12">
+                                    <Canvas Width="24" Height="24"><Path Data="{StaticResource IconPackage}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" StrokeLineJoin="Round"/></Canvas>
+                                </Viewbox>
+                                <TextBlock Text="松开鼠标即可导入" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                <TextBlock Text="支持整合包 (.mrpack / .zip)、本地版本目录、模组 (.jar) 与光影" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Border>
+
+                    <!-- ==================== FLOATING TOAST (Bottom-Center Quiet Pill!) ==================== -->
+                    <Border x:Name="PanelToast" HorizontalAlignment="Center" VerticalAlignment="Top"
+                            Margin="0,8,0,0" Padding="15,8" CornerRadius="16"
+                            Background="{DynamicResource BgDrawerBrush}" BorderBrush="{DynamicResource CardHairlineBrush}" BorderThickness="1"
+                            Visibility="Collapsed" IsHitTestVisible="False">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="13" Height="13" Margin="0,0,7,0">
+                                <Canvas Width="24" Height="24"><Path Data="{StaticResource IconCheck}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas>
+                            </Viewbox>
+                            <TextBlock x:Name="TxtToastMessage" Text="" FontSize="12.5" FontWeight="Medium"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- ==================== ACTIVE DOWNLOAD STRIP ==================== -->
+                <Border x:Name="PanelDownloadBar" Grid.Row="2" Background="{DynamicResource BgDrawerBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
+                        Padding="24,10" Visibility="Collapsed" Cursor="Hand" MouseLeftButtonUp="OnDownloadStripClick">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <Grid Margin="0,0,0,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="TxtDlTaskName" Text="" FontWeight="SemiBold" FontSize="12.5"/>
+                                    <TextBlock x:Name="TxtDlStage" Text="" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="TxtDlCount" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,0,10,0"/>
+                                    <TextBlock x:Name="TxtDlSpeed" Text="" Foreground="{DynamicResource AccentBrush}" FontWeight="Bold" FontSize="11.5" Margin="0,0,10,0"/>
+                                    <TextBlock x:Name="TxtDlPercent" Text="0%" Foreground="{DynamicResource AccentBrush}" FontWeight="Bold" FontSize="11.5"/>
+                                </StackPanel>
+                            </Grid>
+                            <ProgressBar x:Name="PrgDlBar" Maximum="100" Value="0"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="取消" Style="{StaticResource DangerButton}" Padding="10,5" Margin="14,0,0,0" VerticalAlignment="Center" Click="OnCancelDownloadClick"/>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

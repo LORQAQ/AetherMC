@@ -1,0 +1,21 @@
+# .NET / Visual Studio build outputs
+bin/
+obj/
+publish/
+*.user
+*.suo
+*.cache
+.vs/
+*.pdb
+
+# Launcher runtime & local user data (never commit tokens or accounts!)
+AetherMC_Data/
+*.log
+*.aether.part
+.dotnet-sdk/
+
+# OS & Editor temp files
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.tmp
