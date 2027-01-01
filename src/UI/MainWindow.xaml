@@ -88,6 +88,21 @@
                             </Viewbox>
                         </Border>
                         <TextBlock Text="AetherMC" FontSize="15.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                        <Button x:Name="BtnTopUpdatePill" Click="OnOpenUpdateDialogClick" Visibility="Collapsed"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                Margin="9,0,0,0" Padding="8,3" Cursor="Hand" ToolTip="发现新版本，点击查看更新日志并一键更新">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                                            BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" Margin="0,0,5,0"/>
+                                            <TextBlock x:Name="TxtTopUpdateBadge" Text="{TemplateBinding Content}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
                     </StackPanel>
 
                     <!-- Center: Floating Frosted Glass Navigation Capsule WITH GPU GLIDING PILL -->
@@ -1553,6 +1568,7 @@
                             <RadioButton x:Name="SetTabJavaMem" GroupName="SetCat" Content="Java 与内存" Style="{StaticResource SettingsNavRadioButton}" Checked="OnSettingsTabChanged"/>
                             <RadioButton x:Name="SetTabDownload" GroupName="SetCat" Content="下载与镜像" Style="{StaticResource SettingsNavRadioButton}" Checked="OnSettingsTabChanged"/>
                             <RadioButton x:Name="SetTabGame" GroupName="SetCat" Content="游戏与隔离" Style="{StaticResource SettingsNavRadioButton}" Checked="OnSettingsTabChanged"/>
+                            <RadioButton x:Name="SetTabAbout" GroupName="SetCat" Content="关于与更新" Style="{StaticResource SettingsNavRadioButton}" Checked="OnSettingsTabChanged"/>
                         </StackPanel>
 
                         <!-- Right Settings Surface -->
@@ -1931,6 +1947,86 @@
                                         </Grid>
                                     </Expander>
                                 </StackPanel>
+
+                                <!-- SubTab 5: About, Check Updates & Release Changelog -->
+                                <ScrollViewer x:Name="SetPanelAbout" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,16">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Width="42" Height="42" CornerRadius="12" Margin="0,0,14,0" Background="{DynamicResource AccentGradientBrush}">
+                                                    <Viewbox Width="22" Height="22">
+                                                        <Canvas Width="24" Height="24">
+                                                            <Polygon Points="12,2 21,7 12,12 3,7" Fill="#FFFFFF"/>
+                                                            <Polygon Points="3,7 12,12 12,22 3,17" Fill="#D1FAE5"/>
+                                                            <Polygon Points="21,7 12,12 12,22 21,17" Fill="#A7F3D0"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="AetherMC" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
+                                                        <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                                                                BorderThickness="1" CornerRadius="7" Padding="8,1.5" Margin="9,0,0,0" VerticalAlignment="Center">
+                                                            <TextBlock x:Name="TxtAboutVersion" Text="v2.1.0" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock x:Name="TxtAboutUpdateStatus" Text="点击右侧按钮检查国内镜像最新版本" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,3,0,0"/>
+                                                </StackPanel>
+                                            </StackPanel>
+
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button x:Name="BtnAboutApplyUpdate" Content="一键更新" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,8,0" Visibility="Collapsed" Click="OnOpenUpdateDialogClick"/>
+                                                <Button x:Name="BtnAboutCheckUpdate" Content="检查更新" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,8,0" Click="OnCheckUpdatesClick"/>
+                                                <Button Content="GitHub" Style="{StaticResource SecondaryButton}" Padding="12,7" Click="OnOpenGitHubRepoClick"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,16">
+                                            <CheckBox x:Name="ChkAutoCheckUpdates" Style="{StaticResource ToggleSwitchCheckBox}" Content="启动时自动静默检查更新（国内镜像直连）" Checked="OnSettingsAutoSave" Unchecked="OnSettingsAutoSave" VerticalAlignment="Center"/>
+                                            <Button Content="弹窗查看" Style="{StaticResource GhostIconButton}" HorizontalAlignment="Right" Padding="10,5" FontSize="12" Click="OnOpenUpdateDialogClick"/>
+                                        </Grid>
+
+                                        <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,16"/>
+
+                                        <TextBlock Text="更新日志" FontSize="15.5" FontWeight="Bold" Margin="0,0,0,12"/>
+                                        <ItemsControl x:Name="LstAboutChangelog">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                            BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,0,0,10">
+                                                        <StackPanel>
+                                                            <Grid Margin="0,0,0,7">
+                                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                    <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                                                                            BorderThickness="1" CornerRadius="6" Padding="7,1.5" Margin="0,0,8,0">
+                                                                        <TextBlock Text="{Binding VersionBadge}" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                                                    </Border>
+                                                                    <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding Date}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                                           FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                            </Grid>
+                                                            <ItemsControl ItemsSource="{Binding Notes}">
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Grid Margin="2,2.5,0,2.5">
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="14"/>
+                                                                                <ColumnDefinition Width="*"/>
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <TextBlock Grid.Column="0" Text="•" Foreground="{DynamicResource AccentBrush}" FontWeight="Bold" FontSize="12"/>
+                                                                            <TextBlock Grid.Column="1" Text="{Binding}" FontSize="12.3" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="18.5"/>
+                                                                        </Grid>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
                             </Grid>
                         </Border>
                     </Grid>

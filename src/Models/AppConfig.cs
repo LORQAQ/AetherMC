@@ -102,6 +102,7 @@ public class AppConfig
     public AfterLaunchAction AfterLaunch { get; set; } = AfterLaunchAction.MinimizeAndTrimMemory;
     public VisualThemePreset ThemePreset { get; set; } = VisualThemePreset.ObsidianFrost;
     public string AccentColorHex { get; set; } = "#10B981"; // Emerald
+    public bool AutoCheckUpdates { get; set; } = true;
     public string CustomMicrosoftClientId { get; set; } = string.Empty;
     public List<string> RecentLaunchedVersions { get; set; } = new();
     public List<FavoriteServer> FavoriteServers { get; set; } = new();

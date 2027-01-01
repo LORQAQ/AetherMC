@@ -1151,5 +1151,55 @@ await RunTest("Full Pure-China-Direct (UseProxy=false) Audit: Java/Maven/MCIM-PO
     Console.WriteLine("       ALL 11 domestic China direct (UseProxy=false) checks passed 100%!");
 });
 
+// 39. In-App UpdateService version comparison, PE+SHA256 guard, domestic mirrors & live pure-China-direct check
+await RunTest("UpdateService semver, PE+SHA256 verification, China mirrors & live direct check", async () =>
+{
+    Assert(UpdateService.CompareVersions("2.1.0", "2.0.3") > 0, "2.1.0 > 2.0.3");
+    Assert(UpdateService.CompareVersions("v2.1.0", "2.1.0") == 0, "v2.1.0 == 2.1.0");
+    Assert(UpdateService.CompareVersions("2.0.9", "2.1.0") < 0, "2.0.9 < 2.1.0");
+    Assert(UpdateService.CompareVersions("2.1.0-beta.1", "2.1.0") == 0, "Pre-release suffix normalization");
+    Assert(UpdateService.BuiltInHistory.Count >= 4, "BuiltInHistory should include changelog entries");
+
+    var manifestUrls = UpdateService.BuildUpdateManifestUrls();
+    Assert(manifestUrls.Count >= 4 && manifestUrls[0].Contains("gh-proxy.org"), "Manifest URLs should prioritize domestic China mirrors");
+    var dlUrls = UpdateService.BuildChinaDownloadUrls("https://github.com/LORQAQ/AetherMC/releases/download/v2.1.0/AetherMC.exe");
+    Assert(dlUrls.Count >= 4 && dlUrls[0].StartsWith("https://hk.gh-proxy.org/"), "EXE download should prioritize domestic China mirrors");
+
+    // Verify PE header & SHA-256 integrity guard
+    var tmp = Path.Combine(Path.GetTempPath(), $"upd_verify_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmp);
+    try
+    {
+        var fakeHtml = Path.Combine(tmp, "bad.exe");
+        var htmlPayload = new byte[600 * 1024];
+        Encoding.ASCII.GetBytes("<html>502 Bad Gateway</html>").CopyTo(htmlPayload, 0);
+        await File.WriteAllBytesAsync(fakeHtml, htmlPayload);
+
+        bool rejectedNonPe = false;
+        try { UpdateService.VerifyDownloadedExecutable(fakeHtml); }
+        catch (InvalidDataException) { rejectedNonPe = true; }
+        Assert(rejectedNonPe, "Non-PE file must be rejected before self-update");
+
+        var goodPe = Path.Combine(tmp, "good.exe");
+        var peBytes = new byte[600 * 1024];
+        peBytes[0] = 0x4D; peBytes[1] = 0x5A; // "MZ"
+        await File.WriteAllBytesAsync(goodPe, peBytes);
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(peBytes));
+        UpdateService.VerifyDownloadedExecutable(goodPe, sha);
+
+        bool rejectedBadHash = false;
+        try { UpdateService.VerifyDownloadedExecutable(goodPe, "0000000000000000000000000000000000000000000000000000000000000000"); }
+        catch (InvalidDataException) { rejectedBadHash = true; }
+        Assert(rejectedBadHash, "Mismatched SHA256 must be rejected");
+    }
+    finally { try { Directory.Delete(tmp, true); } catch { } }
+
+    // Live pure-China-direct (UseProxy=false) update check!
+    var upd = new UpdateService(new DownloadEngine());
+    var liveRes = await upd.CheckForUpdatesAsync(forceDirectOnly: true);
+    Assert(!string.IsNullOrWhiteSpace(liveRes.LatestVersion) && liveRes.History.Count >= 4, "Live China-direct update check failed");
+    Console.WriteLine($"       Live Update Check OK (Current=v{liveRes.CurrentVersion}, Remote=v{liveRes.LatestVersion}, Source={liveRes.SourceTag}, History={liveRes.History.Count})");
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

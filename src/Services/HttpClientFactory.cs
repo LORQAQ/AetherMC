@@ -284,6 +284,8 @@ public static class HttpClientFactory
         "v1.hitokoto.cn",
         "gh-proxy.org",
         "wget.la",
+        "gcore.jsdelivr.net",
+        "testingcf.jsdelivr.net",
         "bangbang93.com",
         "mcimirror.top"
     ];

@@ -1,0 +1,120 @@
+<Window x:Class="AetherMC.UI.Windows.UpdateDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="更新日志与版本更新"
+        Width="560" Height="560"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{DynamicResource BgWindowBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+    <Grid x:Name="RootGrid" Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Margin="0,0,0,14">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="34" Height="34" CornerRadius="10" Margin="0,0,12,0" Background="{DynamicResource AccentGradientBrush}">
+                    <Viewbox Width="18" Height="18">
+                        <Canvas Width="24" Height="24">
+                            <Polygon Points="12,2 21,7 12,12 3,7" Fill="#FFFFFF"/>
+                            <Polygon Points="3,7 12,12 12,22 3,17" Fill="#D1FAE5"/>
+                            <Polygon Points="21,7 12,12 12,22 21,17" Fill="#A7F3D0"/>
+                        </Canvas>
+                    </Viewbox>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtDialogTitle" Text="AetherMC 更新日志" FontSize="17" FontWeight="Bold"/>
+                    <TextBlock x:Name="TxtVersionLine" Text="当前版本 v2.1.0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                </StackPanel>
+            </StackPanel>
+            <Border x:Name="BadgeUpdateStatus" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="10,4">
+                <TextBlock x:Name="TxtStatusBadge" Text="已是最新" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+            </Border>
+        </Grid>
+
+        <!-- New Version Highlight Banner (shown when update available) -->
+        <Border x:Name="PanelNewVersionBanner" Grid.Row="1" Background="{DynamicResource AccentSoftBrush}"
+                BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="12"
+                Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtNewVersionHeadline" Text="发现新版本" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                    <TextBlock x:Name="TxtNewVersionSub" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                </StackPanel>
+                <Button x:Name="BtnUpdateNow" Grid.Column="1" Content="一键更新并重启" Style="{StaticResource PrimaryButton}" Padding="14,8" Click="OnUpdateNowClick"/>
+            </Grid>
+        </Border>
+
+        <!-- Scrollable Structured Changelog History -->
+        <Border Grid.Row="2" Style="{StaticResource CardBorder}" Padding="14,12">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="LstChangelog">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{DynamicResource BgInputBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1" CornerRadius="11" Padding="14,11" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,7">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                                                    BorderThickness="1" CornerRadius="6" Padding="7,1.5" Margin="0,0,8,0">
+                                                <TextBlock Text="{Binding VersionBadge}" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Date}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource TextMutedBrush}"/>
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding Notes}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="2,2.5,0,2.5">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="14"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="•" Foreground="{DynamicResource AccentBrush}" FontWeight="Bold" FontSize="12"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding}" FontSize="12.2" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="18"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Update Download Progress Row -->
+        <StackPanel x:Name="PanelUpdateProgress" Grid.Row="3" Margin="0,12,0,0" Visibility="Collapsed">
+            <Grid Margin="0,0,0,5">
+                <TextBlock x:Name="TxtProgressStage" Text="准备下载..." FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock x:Name="TxtProgressSpeed" Text="" HorizontalAlignment="Right" FontSize="11.5" FontFamily="Consolas" Foreground="{DynamicResource AccentBrush}"/>
+            </Grid>
+            <ProgressBar x:Name="PrgUpdate" Minimum="0" Maximum="100" Value="0" Height="6"/>
+        </StackPanel>
+
+        <!-- Bottom Action Bar -->
+        <Grid Grid.Row="4" Margin="0,14,0,0">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BtnRecheck" Content="检查更新" Style="{StaticResource SecondaryButton}" Padding="12,7" Margin="0,0,8,0" Click="OnRecheckClick"/>
+                <Button Content="GitHub Releases" Style="{StaticResource GhostIconButton}" Padding="10,7" Click="OnOpenGitHubClick"/>
+            </StackPanel>
+            <Button x:Name="BtnClose" Content="关闭" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Width="82" Click="OnCloseClick"/>
+        </Grid>
+    </Grid>
+</Window>

@@ -37,6 +37,8 @@ public partial class MainWindow : Window
     private readonly GameLauncherService _launcher;
     private readonly DownloadQueueManager _queue;
     private readonly FriendMultiplayerService _friendMp = new();
+    private readonly UpdateService _updater;
+    private UpdateCheckResult? _latestUpdateResult;
 
     private AppConfig _config = new();
     private List<Account> _accounts = new();
@@ -87,6 +89,7 @@ public partial class MainWindow : Window
         _packageImporter = new PackageImportService(_downloader, _installer, _modrinth, _versionService);
         _launcher = new GameLauncherService(_versionService, _installer, _auth, _mirror, _downloader, _storage);
         _queue = new DownloadQueueManager(act => Dispatcher.BeginInvoke(act));
+        _updater = new UpdateService(_downloader);
 
         LstDownloadQueue.ItemsSource = _queue.Tasks;
         LstBundledAddons.ItemsSource = _bundledAddons;
@@ -227,6 +230,22 @@ public partial class MainWindow : Window
             OptimizationService.TrimLauncherMemory();
             Dispatcher.Invoke(UpdateMemoryTelemetry);
         });
+
+        _ = Task.Run(UpdateService.CleanupOldUpdateBackups);
+
+        var updatedFrom = UpdateService.GetUpdatedFromArg();
+        if (!string.IsNullOrWhiteSpace(updatedFrom))
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                ShowToast($"已更新至 AetherMC v{UpdateService.CurrentVersion}");
+                OpenUpdateDialog(autoCheckIfNull: false);
+            }, DispatcherPriority.ApplicationIdle);
+        }
+        else if (_config.AutoCheckUpdates)
+        {
+            _ = CheckForUpdatesSilentlyAsync();
+        }
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
@@ -3227,6 +3246,7 @@ public partial class MainWindow : Window
         Show(SetPanelJavaMem, SetTabJavaMem.IsChecked == true);
         Show(SetPanelDownload, SetTabDownload.IsChecked == true);
         Show(SetPanelGame, SetTabGame.IsChecked == true);
+        Show(SetPanelAbout, SetTabAbout.IsChecked == true);
         if (SetTabDownload.IsChecked == true && !_isInitializing) SyncMcDirDisplayUi();
         if (active != null && IsLoaded) MotionHelper.AnimateSubPanelEnter(active);
     }
@@ -3299,6 +3319,11 @@ public partial class MainWindow : Window
         TxtWinHeight.Text = _config.WindowHeight.ToString();
         ChkFullscreen.IsChecked = _config.Fullscreen;
         TxtCustomAzureId.Text = _config.CustomMicrosoftClientId;
+        ChkAutoCheckUpdates.IsChecked = _config.AutoCheckUpdates;
+        TxtAboutVersion.Text = $"v{UpdateService.CurrentVersion}";
+        LstAboutChangelog.ItemsSource = _latestUpdateResult?.History is { Count: > 0 }
+            ? _latestUpdateResult.History
+            : UpdateService.BuiltInHistory;
         UpdateCacheSizeLabel();
     }
 
@@ -3455,6 +3480,7 @@ public partial class MainWindow : Window
         _config.AutoSelectJava = ChkAutoJava.IsChecked == true;
         _config.EnableChunkedDownload = ChkChunkedDownload.IsChecked == true;
         _config.Fullscreen = ChkFullscreen.IsChecked == true;
+        _config.AutoCheckUpdates = ChkAutoCheckUpdates.IsChecked == true;
         _storage.SaveConfig(_config);
     }
 
@@ -3504,6 +3530,89 @@ public partial class MainWindow : Window
     }
 
     private static void OpenFolderInExplorer(string path) { try { Directory.CreateDirectory(path); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true }); } catch { } }
+
+    #region In-App Update Check & Changelog
+
+    private async Task CheckForUpdatesSilentlyAsync()
+    {
+        try
+        {
+            await Task.Delay(2200);
+            var res = await _updater.CheckForUpdatesAsync();
+            _latestUpdateResult = res;
+            Dispatcher.Invoke(() => ApplyUpdateCheckResultToMainUi(res));
+        }
+        catch { }
+    }
+
+    private void ApplyUpdateCheckResultToMainUi(UpdateCheckResult res)
+    {
+        LstAboutChangelog.ItemsSource = res.History.Count > 0 ? res.History : UpdateService.BuiltInHistory;
+        if (res.HasUpdate)
+        {
+            BtnTopUpdatePill.Content = $"新版本 v{res.LatestVersion}";
+            BtnTopUpdatePill.Visibility = Visibility.Visible;
+            BtnAboutApplyUpdate.Visibility = Visibility.Visible;
+            BtnAboutCheckUpdate.Style = (Style)FindResource("SecondaryButton");
+            TxtAboutUpdateStatus.Text = $"发现新版本 v{res.LatestVersion}（{res.PublishedAt}）· 点击「一键更新」通过国内镜像自动升级";
+        }
+        else
+        {
+            BtnTopUpdatePill.Visibility = Visibility.Collapsed;
+            BtnAboutApplyUpdate.Visibility = Visibility.Collapsed;
+            BtnAboutCheckUpdate.Style = (Style)FindResource("PrimaryButton");
+            TxtAboutUpdateStatus.Text = $"当前已是最新版本 v{res.CurrentVersion}（检查源：{res.SourceTag}）";
+        }
+    }
+
+    private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        BtnAboutCheckUpdate.IsEnabled = false;
+        TxtAboutUpdateStatus.Text = "正在通过国内镜像检查最新版本...";
+        try
+        {
+            var res = await _updater.CheckForUpdatesAsync();
+            _latestUpdateResult = res;
+            ApplyUpdateCheckResultToMainUi(res);
+            if (res.HasUpdate)
+            {
+                ShowToast($"发现新版本 v{res.LatestVersion}");
+                OpenUpdateDialog(autoCheckIfNull: false);
+            }
+            else
+            {
+                ShowToast($"已是最新版本 v{res.CurrentVersion}");
+            }
+        }
+        catch (Exception ex)
+        {
+            TxtAboutUpdateStatus.Text = $"检查更新失败：{ex.Message}";
+            ShowToast("检查更新失败，请稍后重试");
+        }
+        finally
+        {
+            BtnAboutCheckUpdate.IsEnabled = true;
+        }
+    }
+
+    private void OnOpenUpdateDialogClick(object sender, RoutedEventArgs e) => OpenUpdateDialog(autoCheckIfNull: true);
+
+    private void OpenUpdateDialog(bool autoCheckIfNull)
+    {
+        var dlg = new UpdateDialog(_updater, _latestUpdateResult, autoCheckIfNull) { Owner = this };
+        dlg.ShowDialog();
+        if (dlg.UpdateAppliedAndRestarting)
+        {
+            Application.Current.Shutdown();
+        }
+    }
+
+    private void OnOpenGitHubRepoClick(object sender, RoutedEventArgs e)
+    {
+        try { Process.Start(new ProcessStartInfo(UpdateService.GitHubRepoUrl) { UseShellExecute = true }); } catch { }
+    }
+
+    #endregion
 
     #endregion
 }
