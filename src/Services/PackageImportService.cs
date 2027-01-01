@@ -854,14 +854,31 @@ public class PackageImportService
             {
                 try
                 {
-                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    cts.CancelAfter(TimeSpan.FromSeconds(15));
                     var payload = JsonSerializer.Serialize(new { fileIds = chunk });
-                    using var content = new System.Net.Http.StringContent(payload, Encoding.UTF8, "application/json");
-                    using var resp = await HttpClientFactory.Client.PostAsync("https://api.curse.tools/v1/mods/files", content, cts.Token);
-                    if (!resp.IsSuccessStatusCode) return;
-
-                    var json = await resp.Content.ReadAsStringAsync(cts.Token);
+                    string? json = null;
+                    foreach (var postUrl in MirrorService.BuildCurseForgeApiUrls("/mods/files"))
+                    {
+                        foreach (var hc in HttpClientFactory.HasActiveSystemProxy
+                            ? new[] { HttpClientFactory.Client, HttpClientFactory.DirectApiClient }
+                            : new[] { HttpClientFactory.Client })
+                        {
+                            try
+                            {
+                                using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                                cts.CancelAfter(TimeSpan.FromSeconds(10));
+                                using var content = new System.Net.Http.StringContent(payload, Encoding.UTF8, "application/json");
+                                using var resp = await hc.PostAsync(postUrl, content, cts.Token);
+                                if (resp.IsSuccessStatusCode)
+                                {
+                                    json = await resp.Content.ReadAsStringAsync(cts.Token);
+                                    break;
+                                }
+                            }
+                            catch { }
+                        }
+                        if (!string.IsNullOrWhiteSpace(json)) break;
+                    }
+                    if (string.IsNullOrWhiteSpace(json)) return;
                     using var doc = JsonDocument.Parse(json);
                     if (!doc.RootElement.TryGetProperty("data", out var dataArr) || dataArr.ValueKind != JsonValueKind.Array)
                         return;
@@ -971,13 +988,11 @@ public class PackageImportService
         string? sha1 = null;
         long fileLength = 0;
 
-        // Primary: api.curse.tools
+        // Primary: MCIM China mirror -> CurseTools fallback (works natively in China without VPN!)
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(12));
-            var json = await CurseForgeService.GetJsonSafeHttpsAsync(
-                $"https://api.curse.tools/v1/mods/{projectId}/files/{fileId}", cts.Token);
+            var json = await HttpClientFactory.GetStringWithFallbackAsync(
+                MirrorService.BuildCurseForgeApiUrls($"/mods/{projectId}/files/{fileId}"), ct, perUrlTimeoutSec: 8);
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.TryGetProperty("data", out var data))
             {
@@ -1050,20 +1065,27 @@ public class PackageImportService
         long p1 = fileId / 1000;
         long p2 = fileId % 1000;
         string encodedName = Uri.EscapeDataString(fileName);
+        string media = $"https://mediafilez.forgecdn.net/files/{p1}/{p2}/{encodedName}";
         string mcim = $"{MirrorService.McimBase}/files/{p1}/{p2}/{encodedName}";
         string edge = $"https://edge.forgecdn.net/files/{p1}/{p2}/{encodedName}";
-        string media = $"https://mediafilez.forgecdn.net/files/{p1}/{p2}/{encodedName}";
 
         bool isZh = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+        // Both MCIM and mediafilez.forgecdn.net work directly in China without VPN (edge.forgecdn.net returns 404 for many newer files!)
         if (isZh)
+        {
             list.Add(mcim);
+            list.Add(media);
+        }
+        else
+        {
+            list.Add(media);
+            list.Add(mcim);
+        }
 
         if (!string.IsNullOrWhiteSpace(explicitUrl) && !list.Contains(explicitUrl, StringComparer.OrdinalIgnoreCase))
             list.Add(explicitUrl);
 
         if (!list.Contains(edge, StringComparer.OrdinalIgnoreCase)) list.Add(edge);
-        if (!list.Contains(media, StringComparer.OrdinalIgnoreCase)) list.Add(media);
-        if (!list.Contains(mcim, StringComparer.OrdinalIgnoreCase)) list.Add(mcim);
         return list;
     }
 

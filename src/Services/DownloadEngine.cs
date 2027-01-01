@@ -626,51 +626,65 @@ public class DownloadEngine
 
             using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             hdrCts.CancelAfter(TimeSpan.FromSeconds(hdrTimeoutSec));
-            using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            using var resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
-            if (!resp.IsSuccessStatusCode)
-            {
-                RecordHostFailure(url);
-                return null;
-            }
-
-            int initialCap = item.ExpectedSize > 0 ? (int)item.ExpectedSize : 65536;
-            using var ms = new MemoryStream(initialCap);
-            await using var net = await resp.Content.ReadAsStreamAsync(ct);
-            var buf = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
+            HttpResponseMessage resp;
             try
             {
-                // Per-read inactivity timeout ONLY (8s with 0 bytes = dead; actively streaming files NEVER get killed!)
-                while (true)
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
+            }
+            catch when (!ct.IsCancellationRequested && HttpClientFactory.HasActiveSystemProxy)
+            {
+                using var reqDirect = new HttpRequestMessage(HttpMethod.Get, url);
+                using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                directCts.CancelAfter(TimeSpan.FromSeconds(hdrTimeoutSec));
+                resp = await HttpClientFactory.DirectBulkDownloadClient.SendAsync(reqDirect, HttpCompletionOption.ResponseHeadersRead, directCts.Token);
+            }
+            using (resp)
+            {
+                if (!resp.IsSuccessStatusCode)
                 {
-                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    readCts.CancelAfter(TimeSpan.FromSeconds(8));
-                    int read = await net.ReadAsync(buf.AsMemory(0, StreamBufferSize), readCts.Token);
-                    if (read <= 0) break;
-                    ms.Write(buf, 0, read);
+                    RecordHostFailure(url);
+                    return null;
                 }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buf);
-            }
 
-            sw.Stop();
-            var rawBuf = ms.GetBuffer();
-            int len = (int)ms.Length;
+                int initialCap = item.ExpectedSize > 0 ? (int)item.ExpectedSize : 65536;
+                using var ms = new MemoryStream(initialCap);
+                await using var net = await resp.Content.ReadAsStreamAsync(ct);
+                var buf = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
+                try
+                {
+                    // Per-read inactivity timeout ONLY (8s with 0 bytes = dead; actively streaming files NEVER get killed!)
+                    while (true)
+                    {
+                        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        readCts.CancelAfter(TimeSpan.FromSeconds(8));
+                        int read = await net.ReadAsync(buf.AsMemory(0, StreamBufferSize), readCts.Token);
+                        if (read <= 0) break;
+                        ms.Write(buf, 0, read);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buf);
+                }
 
-            if (!VerifyBytesInMemory(rawBuf, len, item.ExpectedSha1, item.ExpectedSha512, item.ExpectedSize))
-            {
-                RecordHostFailure(url);
-                return null;
+                sw.Stop();
+                var rawBuf = ms.GetBuffer();
+                int len = (int)ms.Length;
+
+                if (!VerifyBytesInMemory(rawBuf, len, item.ExpectedSha1, item.ExpectedSha512, item.ExpectedSize))
+                {
+                    RecordHostFailure(url);
+                    return null;
+                }
+
+                RecordHostSuccess(url, len, sw.Elapsed.TotalSeconds);
+                if (rawBuf.Length == len)
+                    return (rawBuf, len, url);
+                var exact = new byte[len];
+                Buffer.BlockCopy(rawBuf, 0, exact, 0, len);
+                return (exact, len, url);
             }
-
-            RecordHostSuccess(url, len, sw.Elapsed.TotalSeconds);
-            if (rawBuf.Length == len)
-                return (rawBuf, len, url);
-            var exact = new byte[len];
-            Buffer.BlockCopy(rawBuf, 0, exact, 0, len);
-            return (exact, len, url);
         }
         catch
         {
@@ -849,23 +863,36 @@ public class DownloadEngine
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(5));
-            using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            req.Headers.Range = new RangeHeaderValue(0, RaceProbeBytes - 1);
-            using var resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
-            if (resp.StatusCode != HttpStatusCode.PartialContent)
-                return null;
+            HttpResponseMessage resp;
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.Range = new RangeHeaderValue(0, RaceProbeBytes - 1);
+                resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            }
+            catch when (!ct.IsCancellationRequested && HttpClientFactory.HasActiveSystemProxy)
+            {
+                using var reqDirect = new HttpRequestMessage(HttpMethod.Get, url);
+                reqDirect.Headers.Range = new RangeHeaderValue(0, RaceProbeBytes - 1);
+                resp = await HttpClientFactory.DirectBulkDownloadClient.SendAsync(reqDirect, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            }
+            using (resp)
+            {
+                if (resp.StatusCode != HttpStatusCode.PartialContent)
+                    return null;
 
-            long? totalLen = resp.Content.Headers.ContentRange?.Length;
-            if (totalLen is not long len || len < chunkThreshold)
-                return null;
+                long? totalLen = resp.Content.Headers.ContentRange?.Length;
+                if (totalLen is not long len || len < chunkThreshold)
+                    return null;
 
-            var data = await resp.Content.ReadAsByteArrayAsync(cts.Token);
-            sw.Stop();
-            if (data.Length == 0)
-                return null;
+                var data = await resp.Content.ReadAsByteArrayAsync(cts.Token);
+                sw.Stop();
+                if (data.Length == 0)
+                    return null;
 
-            RecordHostSuccess(url, data.Length, sw.Elapsed.TotalSeconds);
-            return new RaceProbeWin(url, len, data);
+                RecordHostSuccess(url, data.Length, sw.Elapsed.TotalSeconds);
+                return new RaceProbeWin(url, len, data);
+            }
         }
         catch
         {
@@ -882,42 +909,56 @@ public class DownloadEngine
         Action<long>? onBytesReceived,
         CancellationToken ct)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
         using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         hdrCts.CancelAfter(TimeSpan.FromSeconds(10));
-        using var resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
-        resp.EnsureSuccessStatusCode();
-
-        await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
-        await using var fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, StreamBufferSize, useAsync: true);
-
-        var buffer = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
-        var speedSw = Stopwatch.StartNew();
-        long streamTotal = 0;
+        HttpResponseMessage resp;
         try
         {
-            while (true)
-            {
-                using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                readCts.CancelAfter(TimeSpan.FromSeconds(10));
-                int read = await netStream.ReadAsync(buffer.AsMemory(0, StreamBufferSize), readCts.Token);
-                if (read <= 0) break;
-                await fs.WriteAsync(buffer.AsMemory(0, read), ct);
-                streamTotal += read;
-                onBytesReceived?.Invoke(read);
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
+        }
+        catch when (!ct.IsCancellationRequested && HttpClientFactory.HasActiveSystemProxy)
+        {
+            using var reqDirect = new HttpRequestMessage(HttpMethod.Get, url);
+            using var dCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            dCts.CancelAfter(TimeSpan.FromSeconds(10));
+            resp = await HttpClientFactory.DirectBulkDownloadClient.SendAsync(reqDirect, HttpCompletionOption.ResponseHeadersRead, dCts.Token);
+        }
+        using (resp)
+        {
+            resp.EnsureSuccessStatusCode();
 
-                // Kick off throttled slow mirror nodes after 3s so the backup fast mirror takes over immediately!
-                if (abortIfSlowerThanBytesPerSec > 0 && speedSw.Elapsed.TotalSeconds >= 3.0)
+            await using var netStream = await resp.Content.ReadAsStreamAsync(ct);
+            await using var fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, StreamBufferSize, useAsync: true);
+
+            var buffer = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
+            var speedSw = Stopwatch.StartNew();
+            long streamTotal = 0;
+            try
+            {
+                while (true)
                 {
-                    double curRate = streamTotal / speedSw.Elapsed.TotalSeconds;
-                    if (curRate < abortIfSlowerThanBytesPerSec)
-                        throw new IOException($"Slow mirror node ({curRate / 1024.0:F0} KB/s), switching mirror");
+                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    readCts.CancelAfter(TimeSpan.FromSeconds(10));
+                    int read = await netStream.ReadAsync(buffer.AsMemory(0, StreamBufferSize), readCts.Token);
+                    if (read <= 0) break;
+                    await fs.WriteAsync(buffer.AsMemory(0, read), ct);
+                    streamTotal += read;
+                    onBytesReceived?.Invoke(read);
+
+                    // Kick off throttled slow mirror nodes after 3s so the backup fast mirror takes over immediately!
+                    if (abortIfSlowerThanBytesPerSec > 0 && speedSw.Elapsed.TotalSeconds >= 3.0)
+                    {
+                        double curRate = streamTotal / speedSw.Elapsed.TotalSeconds;
+                        if (curRate < abortIfSlowerThanBytesPerSec)
+                            throw new IOException($"Slow mirror node ({curRate / 1024.0:F0} KB/s), switching mirror");
+                    }
                 }
             }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
     }
 

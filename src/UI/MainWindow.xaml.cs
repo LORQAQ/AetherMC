@@ -2273,13 +2273,29 @@ public partial class MainWindow : Window
         catch (Exception ex) { TxtModrinthEmptyHint.Text = ex.Message; TxtModrinthEmptyHint.Visibility = Visibility.Visible; }
     }
 
-    private void OnModrinthItemDoubleClick(object sender, MouseButtonEventArgs e) { if (LstModrinthResults.SelectedItem is ModrinthProjectHit hit) OpenModDetailAndInstall(hit); }
-    private void OnOpenModDetailClick(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is ModrinthProjectHit hit) OpenModDetailAndInstall(hit); }
+    private void OnModrinthItemDoubleClick(object sender, MouseButtonEventArgs e) { if (LstModrinthResults.SelectedItem is ModrinthProjectHit hit) OpenModDetailAndInstall(hit, preferLocalDownload: false); }
+    private void OnOpenModDetailClick(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is ModrinthProjectHit hit) OpenModDetailAndInstall(hit, preferLocalDownload: false); }
+    private void OnDownloadModLocalClick(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is ModrinthProjectHit hit) OpenModDetailAndInstall(hit, preferLocalDownload: true); }
 
-    private void OpenModDetailAndInstall(ModrinthProjectHit project)
+    private void OpenModDetailAndInstall(ModrinthProjectHit project, bool preferLocalDownload = false)
     {
-        var dlg = new ModDetailWindow(_modrinth, _curseForge, project, _localVersions, GetSelectedVersion()) { Owner = this };
+        var dlg = new ModDetailWindow(_modrinth, _curseForge, project, _localVersions, GetSelectedVersion(), preferLocalDownload) { Owner = this };
         if (dlg.ShowDialog() != true || dlg.SelectedVersionToInstall == null) return;
+
+        // Direct "Download to Local" flow (works for Mod, Shader, ResourcePack, AND Modpack, even with 0 versions installed!)
+        if (dlg.SelectedAction == ModDetailAction.DownloadToLocal && !string.IsNullOrWhiteSpace(dlg.DownloadLocalFilePath))
+        {
+            var destPath = dlg.DownloadLocalFilePath;
+            var selectedVer = dlg.SelectedVersionToInstall;
+            var fileName = selectedVer.PrimaryFile?.Filename ?? Path.GetFileName(destPath);
+            _queue.Enqueue($"下载 {fileName}", async (progress, ct) =>
+            {
+                await _modrinth.DownloadResourceToFileAsync(selectedVer, destPath, _config.EnableChunkedDownload, progress, ct);
+                Dispatcher.Invoke(() => ShowToast($"已下载到本地：{fileName}"));
+            });
+            ShowToast($"开始下载到本地：{fileName}");
+            return;
+        }
 
         bool isCf = string.Equals(project.SourcePlatform, "CurseForge", StringComparison.OrdinalIgnoreCase);
 

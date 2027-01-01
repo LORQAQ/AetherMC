@@ -221,6 +221,14 @@ public class MirrorService
         return isZh ? new List<string> { mcim, official } : new List<string> { official, mcim };
     }
 
+    public static List<string> BuildCurseForgeApiUrls(string relativePathWithLeadingSlash)
+    {
+        // MCIM domestic China mirror works cleanly with zero VPN (whereas api.curse.tools returns 403 in China without VPN!)
+        var mcim = $"{McimBase}/curseforge/v1{relativePathWithLeadingSlash}";
+        var curseTools = $"https://api.curse.tools/v1{relativePathWithLeadingSlash}";
+        return new List<string> { mcim, curseTools };
+    }
+
     public static List<string> BuildModrinthCdnUrls(string originalUrl)
     {
         var list = new List<string>(2);

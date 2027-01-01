@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
@@ -5,20 +6,32 @@ using AetherMC.Models;
 using AetherMC.Native;
 using AetherMC.Services;
 using AetherMC.UI.Motion;
+using Microsoft.Win32;
 
 namespace AetherMC.UI.Windows;
 
+public enum ModDetailAction
+{
+    None,
+    Install,
+    DownloadToLocal
+}
+
 public partial class ModDetailWindow : Window
 {
+    private static string? _lastSaveDirectory;
     private readonly ModrinthService _modrinth;
     private readonly CurseForgeService _curseForge;
     private readonly ModrinthProjectHit _project;
     private readonly List<LocalVersionInfo> _localVersions;
     private readonly bool _isCurseForge;
+    private readonly bool _preferLocalDownload;
 
+    public ModDetailAction SelectedAction { get; private set; } = ModDetailAction.None;
     public ModrinthProjectVersion? SelectedVersionToInstall { get; private set; }
     public LocalVersionInfo? SelectedTargetGameVersion { get; private set; }
     public string? CustomModpackInstanceName { get; private set; }
+    public string? DownloadLocalFilePath { get; private set; }
     public bool InstallDependencies => !_isCurseForge && ChkAutoDeps.IsChecked == true;
 
     public ModDetailWindow(
@@ -26,7 +39,8 @@ public partial class ModDetailWindow : Window
         CurseForgeService curseForge,
         ModrinthProjectHit project,
         List<LocalVersionInfo> localVersions,
-        LocalVersionInfo? currentSelected)
+        LocalVersionInfo? currentSelected,
+        bool preferLocalDownload = false)
     {
         InitializeComponent();
         _modrinth = modrinth;
@@ -34,6 +48,7 @@ public partial class ModDetailWindow : Window
         _project = project;
         _localVersions = localVersions;
         _isCurseForge = string.Equals(project.SourcePlatform, "CurseForge", StringComparison.OrdinalIgnoreCase);
+        _preferLocalDownload = preferLocalDownload;
 
         TxtTitle.Text = project.DisplayTitle;
         TxtPlatformBadge.Text = project.SourcePlatform;
@@ -73,6 +88,13 @@ public partial class ModDetailWindow : Window
             CmbTargetVersion.ItemsSource = _localVersions;
             CmbTargetVersion.SelectedItem = currentSelected ?? _localVersions.FirstOrDefault();
             ChkAutoDeps.Visibility = (!_isCurseForge && project.ProjectType == "mod") ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (_preferLocalDownload)
+        {
+            Title = "下载到本地 — 选择版本";
+            BtnDownloadLocal.Style = (Style)FindResource("PrimaryButton");
+            BtnInstall.Style = (Style)FindResource("SecondaryButton");
         }
 
         Loaded += async (_, _) =>
@@ -141,7 +163,58 @@ public partial class ModDetailWindow : Window
     private void OnVersionDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (LstVersions.SelectedItem is ModrinthProjectVersion)
-            OnInstallClick(sender, e);
+        {
+            if (_preferLocalDownload) OnDownloadLocalClick(sender, e);
+            else OnInstallClick(sender, e);
+        }
+    }
+
+    private void OnDownloadLocalClick(object sender, RoutedEventArgs e)
+    {
+        if (LstVersions.SelectedItem is not ModrinthProjectVersion ver || ver.PrimaryFile == null)
+        {
+            MessageBox.Show("请先选择一个可下载的文件版本。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var safeFilename = GameInstallerService.SanitizeFolderName(ver.PrimaryFile.Filename);
+        if (string.IsNullOrWhiteSpace(safeFilename))
+            safeFilename = $"{GameInstallerService.SanitizeFolderName(_project.Title)}.jar";
+
+        string ext = Path.GetExtension(safeFilename).ToLowerInvariant();
+        string filter = ext switch
+        {
+            ".jar" => "模组文件 (*.jar)|*.jar|所有文件 (*.*)|*.*",
+            ".mrpack" => "Modrinth 整合包 (*.mrpack)|*.mrpack|所有文件 (*.*)|*.*",
+            ".zip" => "压缩包 (*.zip)|*.zip|所有文件 (*.*)|*.*",
+            _ => "所有文件 (*.*)|*.*"
+        };
+
+        var defaultDir = _lastSaveDirectory;
+        if (string.IsNullOrWhiteSpace(defaultDir) || !Directory.Exists(defaultDir))
+        {
+            var userDownloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            defaultDir = Directory.Exists(userDownloads) ? userDownloads : Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+        }
+
+        var dlg = new SaveFileDialog
+        {
+            Title = $"下载 {_project.DisplayTitle} 到本地",
+            FileName = safeFilename,
+            Filter = filter,
+            InitialDirectory = defaultDir,
+            OverwritePrompt = true
+        };
+
+        if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+        {
+            _lastSaveDirectory = Path.GetDirectoryName(dlg.FileName);
+            SelectedAction = ModDetailAction.DownloadToLocal;
+            SelectedVersionToInstall = ver;
+            DownloadLocalFilePath = dlg.FileName;
+            DialogResult = true;
+            Close();
+        }
     }
 
     private void OnInstallClick(object sender, RoutedEventArgs e)
@@ -156,7 +229,7 @@ public partial class ModDetailWindow : Window
         {
             if (CmbTargetVersion.SelectedItem is not LocalVersionInfo target)
             {
-                MessageBox.Show("尚未安装任何游戏版本，请先在「下载」中安装一个版本。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("尚未安装任何游戏版本，请先在「下载」中安装一个版本，或点击「下载到本地」。", "提示", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             SelectedTargetGameVersion = target;
@@ -166,6 +239,7 @@ public partial class ModDetailWindow : Window
             CustomModpackInstanceName = TxtModpackName.Text.Trim();
         }
 
+        SelectedAction = ModDetailAction.Install;
         SelectedVersionToInstall = ver;
         DialogResult = true;
         Close();

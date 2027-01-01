@@ -983,7 +983,10 @@
                                                             <TextBlock Text="{Binding Author}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5"/>
                                                         </StackPanel>
                                                     </StackPanel>
-                                                    <Button Grid.Column="2" Content="安装" Style="{StaticResource PrimaryButton}" Padding="16,7" VerticalAlignment="Center" Tag="{Binding}" Click="OnOpenModDetailClick"/>
+                                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="下载" Style="{StaticResource SecondaryButton}" Padding="13,7" Margin="0,0,6,0" Tag="{Binding}" Click="OnDownloadModLocalClick" ToolTip="下载文件到本地任意目录"/>
+                                                        <Button Content="安装" Style="{StaticResource PrimaryButton}" Padding="15,7" Tag="{Binding}" Click="OnOpenModDetailClick"/>
+                                                    </StackPanel>
                                                 </Grid>
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>

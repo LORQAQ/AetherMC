@@ -110,10 +110,11 @@ public class ModrinthService
             if (file == null || string.IsNullOrWhiteSpace(file.Url)) return;
             file.Hashes.TryGetValue("sha1", out var sha1);
             file.Hashes.TryGetValue("sha512", out var sha512);
+            var urls = BuildResourceDownloadUrls(ver, file);
             itemsToDownload.Add(new DownloadItem
             {
                 DisplayName = file.Filename,
-                CandidateUrls = MirrorService.BuildModrinthCdnUrls(file.Url),
+                CandidateUrls = urls,
                 DestinationPath = Path.Combine(destDir, GameInstallerService.SanitizeFolderName(file.Filename)),
                 ExpectedSha1 = sha1,
                 ExpectedSha512 = sha512,
@@ -170,6 +171,51 @@ public class ModrinthService
             ct);
 
         return itemsToDownload.Count;
+    }
+
+    public static List<string> BuildResourceDownloadUrls(ModrinthProjectVersion ver, ModrinthFile file)
+    {
+        bool looksCurseForge = file.Url.Contains("forgecdn.net", StringComparison.OrdinalIgnoreCase)
+                               || file.Url.Contains("/files/", StringComparison.OrdinalIgnoreCase);
+        if (looksCurseForge && long.TryParse(ver.Id, out long cfFileId) && cfFileId > 0)
+            return PackageImportService.BuildCurseForgeCdnUrls(cfFileId, file.Filename, file.Url);
+
+        return MirrorService.BuildModrinthCdnUrls(file.Url);
+    }
+
+    /// <summary>
+    /// Downloads a Mod / Shader / Resource Pack / Modpack file directly to any user-chosen local path
+    /// (with multi-mirror China racing, SHA verification, and automatic partial cleanup on cancel).
+    /// </summary>
+    public async Task DownloadResourceToFileAsync(
+        ModrinthProjectVersion version,
+        string destinationPath,
+        bool enableChunked,
+        IProgress<DownloadProgressSnapshot>? progress = null,
+        CancellationToken ct = default)
+    {
+        var file = version.PrimaryFile ?? throw new InvalidOperationException("该版本没有可下载的文件");
+        var urls = BuildResourceDownloadUrls(version, file);
+        file.Hashes.TryGetValue("sha1", out var sha1);
+        file.Hashes.TryGetValue("sha512", out var sha512);
+
+        var item = new DownloadItem
+        {
+            DisplayName = file.Filename,
+            CandidateUrls = urls,
+            DestinationPath = destinationPath,
+            ExpectedSha1 = sha1,
+            ExpectedSha512 = sha512,
+            ExpectedSize = file.Size
+        };
+
+        await _downloader.DownloadBatchAsync(
+            $"下载 {file.Filename}",
+            new List<DownloadItem> { item },
+            maxConcurrency: 4,
+            enableChunked: enableChunked,
+            progress: progress,
+            ct: ct);
     }
 
     /// <summary>

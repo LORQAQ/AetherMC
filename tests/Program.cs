@@ -1044,5 +1044,37 @@ await RunTest("Live Speed Race: Dual-source 16-segment racing on 1.21.1 client.j
     finally { try { Directory.Delete(tmp, true); } catch { } }
 });
 
+// 37. No-VPN Direct China MCIM CurseForge/Modrinth API + DownloadResourceToFileAsync local save
+await RunTest("No-VPN China Direct MCIM APIs (CurseForge + Modrinth) & Local File Save", async () =>
+{
+    var tmp = Path.Combine(Path.GetTempPath(), $"local_dl_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmp);
+    try
+    {
+        // Pure direct (UseProxy=false) check on MCIM CurseForge & Modrinth endpoints
+        var cfSearch = await HttpClientFactory.DirectApiClient.GetStringAsync(MirrorService.BuildCurseForgeApiUrls("/mods/search?gameId=432&classId=6&pageSize=3&sortField=6&sortOrder=desc")[0]);
+        Assert(cfSearch.Contains("\"data\""), "Direct MCIM CurseForge search missing data");
+
+        var mrSearch = await HttpClientFactory.DirectApiClient.GetStringAsync(MirrorService.BuildModrinthApiUrls("/search?limit=3&index=downloads")[0]);
+        Assert(mrSearch.Contains("\"hits\""), "Direct MCIM Modrinth search missing hits");
+
+        // Test DownloadResourceToFileAsync saving a real shader directly to an arbitrary local path
+        var storage = new CryptoStorageService(Path.Combine(tmp, "data"));
+        var mirror = new MirrorService();
+        var dl = new DownloadEngine();
+        var vs = new VersionService();
+        var inst = new GameInstallerService(mirror, dl, vs, storage);
+        var mr = new ModrinthService(dl, inst, storage);
+        var vers = await mr.GetProjectVersionsAsync("bsl-shaders", null, null);
+        Assert(vers.Count > 0 && vers[0].PrimaryFile != null, "BSL shader versions empty");
+
+        var localOut = Path.Combine(tmp, "CustomSaved", vers[0].PrimaryFile!.Filename);
+        await mr.DownloadResourceToFileAsync(vers[0], localOut, enableChunked: true);
+        Assert(File.Exists(localOut) && new FileInfo(localOut).Length == vers[0].PrimaryFile!.Size, "Local saved shader size mismatch");
+        Console.WriteLine($"       No-VPN Direct MCIM OK + Local Save OK ({new FileInfo(localOut).Length / 1024.0:F0} KB)");
+    }
+    finally { try { Directory.Delete(tmp, true); } catch { } }
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

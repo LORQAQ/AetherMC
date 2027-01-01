@@ -77,8 +77,8 @@ public class CurseForgeService
             qs["modLoaderType"] = loaderId.ToString();
 
         var queryStr = string.Join("&", qs.Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value)}"));
-        var url = $"{ApiBase}/mods/search?{queryStr}";
-        var json = await GetJsonSafeHttpsAsync(url, ct);
+        var urls = MirrorService.BuildCurseForgeApiUrls($"/mods/search?{queryStr}");
+        var json = await HttpClientFactory.GetStringWithFallbackAsync(urls, ct, perUrlTimeoutSec: 10);
 
         using var doc = JsonDocument.Parse(json);
         var result = new ModrinthSearchResponse { Offset = offset, Limit = limit };
@@ -174,8 +174,8 @@ public class CurseForgeService
             qs["modLoaderType"] = loaderId.ToString();
 
         var queryStr = string.Join("&", qs.Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value)}"));
-        var url = $"{ApiBase}/mods/{Uri.EscapeDataString(projectId)}/files?{queryStr}";
-        var json = await GetJsonSafeHttpsAsync(url, ct);
+        var urls = MirrorService.BuildCurseForgeApiUrls($"/mods/{Uri.EscapeDataString(projectId)}/files?{queryStr}");
+        var json = await HttpClientFactory.GetStringWithFallbackAsync(urls, ct, perUrlTimeoutSec: 10);
 
         using var doc = JsonDocument.Parse(json);
         var list = new List<ModrinthProjectVersion>();
