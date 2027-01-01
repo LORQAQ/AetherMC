@@ -239,7 +239,7 @@ public partial class AccountDialog : Window
     }
 
     private void OnPresetLittleSkin(object sender, RoutedEventArgs e) => TxtYggUrl.Text = "https://littleskin.cn/api/yggdrasil";
-    private void OnPresetRedstone(object sender, RoutedEventArgs e) => TxtYggUrl.Text = "https://skin.redstone.moe/api/yggdrasil";
+    private void OnPresetMual(object sender, RoutedEventArgs e) => TxtYggUrl.Text = "https://skin.mualliance.ltd/api/yggdrasil";
 
     private async void OnYggAuthenticateClick(object sender, RoutedEventArgs e)
     {

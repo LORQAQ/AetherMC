@@ -110,8 +110,11 @@ public class GameInstallerService
                     {
                         try
                         {
-                            var xml = await HttpClientFactory.Client.GetStringAsync(
-                                "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml", ct);
+                            var xml = await HttpClientFactory.GetStringWithFallbackAsync(
+                                [
+                                    $"{MirrorService.BmclBase}/maven/net/minecraftforge/forge/maven-metadata.xml",
+                                    "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml"
+                                ], ct, perUrlTimeoutSec: 8);
                             var prefix = mcVersion + "-";
                             int idx = 0;
                             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(xml, @"<version>([^<]+)</version>"))
@@ -161,8 +164,9 @@ public class GameInstallerService
                         try
                         {
                             var prefix = GetNeoForgeVersionPrefix(mcVersion);
-                            var json = await HttpClientFactory.Client.GetStringAsync(
-                                "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge", ct);
+                            var json = await HttpClientFactory.GetStringWithFallbackAsync(
+                                ["https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"],
+                                ct, perUrlTimeoutSec: 8);
                             using var doc = JsonDocument.Parse(json);
                             if (doc.RootElement.TryGetProperty("versions", out var versEl) && versEl.ValueKind == JsonValueKind.Array)
                             {
@@ -874,6 +878,14 @@ public class GameInstallerService
         var fullUrl = baseUrl + relPath;
 
         var urls = _mirror.BuildCandidateUrls(fullUrl);
+        // Always include domestic BMCLAPI Maven + Aliyun Maven Central (47ms in China!) before overseas fallbacks
+        var bmclMaven = $"{MirrorService.BmclBase}/maven/{relPath}";
+        if (!urls.Any(u => u.Contains("bmclapi2.bangbang93.com", StringComparison.OrdinalIgnoreCase)))
+            urls.Insert(0, bmclMaven);
+        var aliyunMaven = $"https://maven.aliyun.com/repository/public/{relPath}";
+        if (!urls.Any(u => u.Contains("maven.aliyun.com", StringComparison.OrdinalIgnoreCase)))
+            urls.Add(aliyunMaven);
+
         // Add extra fallback repos for common mod loader libs
         if (!urls.Any(u => u.Contains("maven.fabricmc.net", StringComparison.OrdinalIgnoreCase)) && lib.Name.StartsWith("net.fabricmc", StringComparison.OrdinalIgnoreCase))
             urls.Add("https://maven.fabricmc.net/" + relPath);

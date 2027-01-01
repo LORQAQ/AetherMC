@@ -182,14 +182,14 @@ public static class Skin3DRenderer
     {
         try
         {
-            var profJson = await HttpClientFactory.Client.GetStringAsync(
-                $"https://api.mojang.com/users/profiles/minecraft/{Uri.EscapeDataString(username.Trim())}", ct);
+            var profJson = await HttpClientFactory.GetStringWithFallbackAsync(
+                [$"https://api.mojang.com/users/profiles/minecraft/{Uri.EscapeDataString(username.Trim())}"], ct, perUrlTimeoutSec: 8);
             using var pDoc = JsonDocument.Parse(profJson);
             var uuid = pDoc.RootElement.GetProperty("id").GetString();
             if (string.IsNullOrWhiteSpace(uuid)) return (null, false);
 
-            var sessJson = await HttpClientFactory.Client.GetStringAsync(
-                $"https://sessionserver.mojang.com/session/minecraft/profile/{uuid}", ct);
+            var sessJson = await HttpClientFactory.GetStringWithFallbackAsync(
+                [$"https://sessionserver.mojang.com/session/minecraft/profile/{uuid}"], ct, perUrlTimeoutSec: 8);
             using var sDoc = JsonDocument.Parse(sessJson);
             if (sDoc.RootElement.TryGetProperty("properties", out var props))
             {

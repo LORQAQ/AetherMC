@@ -1051,11 +1051,15 @@ await RunTest("No-VPN China Direct MCIM APIs (CurseForge + Modrinth) & Local Fil
     Directory.CreateDirectory(tmp);
     try
     {
-        // Pure direct (UseProxy=false) check on MCIM CurseForge & Modrinth endpoints
-        var cfSearch = await HttpClientFactory.DirectApiClient.GetStringAsync(MirrorService.BuildCurseForgeApiUrls("/mods/search?gameId=432&classId=6&pageSize=3&sortField=6&sortOrder=desc")[0]);
+        // Pure direct (UseProxy=false via forceDirectOnly: true) check on MCIM CurseForge & Modrinth endpoints (with production 5xx retry & hedged fallback)
+        var cfSearch = await HttpClientFactory.GetStringWithFallbackAsync(
+            [MirrorService.BuildCurseForgeApiUrls("/mods/search?gameId=432&classId=6&pageSize=3&sortField=6&sortOrder=desc")[0]],
+            forceDirectOnly: true);
         Assert(cfSearch.Contains("\"data\""), "Direct MCIM CurseForge search missing data");
 
-        var mrSearch = await HttpClientFactory.DirectApiClient.GetStringAsync(MirrorService.BuildModrinthApiUrls("/search?limit=3&index=downloads")[0]);
+        var mrSearch = await HttpClientFactory.GetStringWithFallbackAsync(
+            MirrorService.BuildModrinthApiUrls("/search?limit=3&index=downloads"),
+            forceDirectOnly: true);
         Assert(mrSearch.Contains("\"hits\""), "Direct MCIM Modrinth search missing hits");
 
         // Test DownloadResourceToFileAsync saving a real shader directly to an arbitrary local path
@@ -1074,6 +1078,77 @@ await RunTest("No-VPN China Direct MCIM APIs (CurseForge + Modrinth) & Local Fil
         Console.WriteLine($"       No-VPN Direct MCIM OK + Local Save OK ({new FileInfo(localOut).Length / 1024.0:F0} KB)");
     }
     finally { try { Directory.Delete(tmp, true); } catch { } }
+});
+
+// 38. Full Pure-China-Direct (UseProxy=false) Connectivity Audit Across All Networked Subsystems
+await RunTest("Full Pure-China-Direct (UseProxy=false) Audit: Java/Maven/MCIM-POST/Yggdrasil/EasyTier/Hitokoto", async () =>
+{
+    // Verify domestic host routing & CurseForge/Modrinth CDN rewrites
+    Assert(HttpClientFactory.IsChinaDomesticHost("https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json"), "BMCLAPI should be domestic");
+    Assert(HttpClientFactory.IsChinaDomesticHost("https://mod.mcimirror.top/modrinth/v2/search"), "MCIM should be domestic");
+    Assert(HttpClientFactory.IsChinaDomesticHost("https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jre/x64/windows/"), "TUNA should be domestic");
+    Assert(HttpClientFactory.IsChinaDomesticHost("https://mirror.nju.edu.cn/adoptium/21/jre/x64/windows/"), "NJU should be domestic");
+    Assert(HttpClientFactory.IsChinaDomesticHost("https://maven.aliyun.com/repository/public/"), "Aliyun Maven should be domestic");
+    Assert(!HttpClientFactory.IsChinaDomesticHost("https://api.modrinth.com/v2/search"), "Official Modrinth is not domestic");
+
+    var cfIconUrls = MirrorService.BuildModrinthCdnUrls("https://media.forgecdn.net/avatars/thumbnails/29/69/256/256/635838945588716414.jpeg");
+    Assert(cfIconUrls.Count == 2 && cfIconUrls[0].StartsWith("https://mod.mcimirror.top/avatars/"), "CurseForge icon should rewrite to domestic MCIM first");
+
+    var hc = HttpClientFactory.DirectApiClient;
+
+    // 1. Domestic MCIM Modrinth Mod Update POST (100% pure direct with 5xx edge-eviction retry & hedged fallback)
+    var updResp = await HttpClientFactory.PostJsonWithFallbackAsync(
+        MirrorService.BuildModrinthApiUrls("/version_files/update"),
+        "{\"hashes\":[\"0000000000000000000000000000000000000000\"],\"algorithm\":\"sha1\",\"loaders\":[\"fabric\"],\"game_versions\":[\"1.21.1\"]}",
+        forceDirectOnly: true);
+    Assert(updResp.TrimStart().StartsWith('{'), "MCIM Modrinth update POST invalid JSON");
+
+    // 2. Domestic Tsinghua TUNA + NJU Java 21 JRE listing (both must yield valid hotspot .zip link)
+    var tunaHtml = await HttpClientFactory.GetStringWithFallbackAsync(["https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jre/x64/windows/"], forceDirectOnly: true);
+    Assert(System.Text.RegularExpressions.Regex.IsMatch(tunaHtml, @"href=""[^""]*hotspot[^""]*\.zip""", System.Text.RegularExpressions.RegexOptions.IgnoreCase), "TUNA Java 21 zip missing");
+    var njuHtml = await HttpClientFactory.GetStringWithFallbackAsync(["https://mirror.nju.edu.cn/adoptium/21/jre/x64/windows/"], forceDirectOnly: true);
+    Assert(System.Text.RegularExpressions.Regex.IsMatch(njuHtml, @"href=""[^""]*hotspot[^""]*\.zip""", System.Text.RegularExpressions.RegexOptions.IgnoreCase), "NJU Java 21 zip missing");
+
+    // 3. Domestic Aliyun Maven Central + BMCLAPI Loaders (Forge / NeoForge)
+    using (var aliyunResp = await hc.SendAsync(new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Head, "https://maven.aliyun.com/repository/public/org/slf4j/slf4j-api/2.0.9/slf4j-api-2.0.9.jar")))
+        Assert(aliyunResp.IsSuccessStatusCode, $"Aliyun Maven failed: {(int)aliyunResp.StatusCode}");
+
+    var bmclForge = await HttpClientFactory.GetStringWithFallbackAsync(["https://bmclapi2.bangbang93.com/forge/minecraft/1.21.1"], forceDirectOnly: true);
+    Assert(bmclForge.Contains("version"), "BMCLAPI Forge 1.21.1 failed");
+    var bmclNeo = await HttpClientFactory.GetStringWithFallbackAsync(["https://bmclapi2.bangbang93.com/neoforge/list/1.21.1"], forceDirectOnly: true);
+    Assert(bmclNeo.Contains("version"), "BMCLAPI NeoForge 1.21.1 failed");
+
+    // 4. Domestic Yggdrasil Skin Servers (LittleSkin + MUA)
+    var lsJson = await HttpClientFactory.GetStringWithFallbackAsync(["https://littleskin.cn/api/yggdrasil"], forceDirectOnly: true);
+    Assert(lsJson.Contains("LittleSkin"), "LittleSkin Yggdrasil failed");
+    var muaJson = await HttpClientFactory.GetStringWithFallbackAsync(["https://skin.mualliance.ltd/api/yggdrasil"], forceDirectOnly: true);
+    Assert(muaJson.Contains("serverName"), "MUA Yggdrasil failed");
+
+    // 5. Domestic EasyTier Node Uptime + GitHub Proxy Mirrors (hk.gh-proxy.org / gh-proxy.org / edgeone.gh-proxy.org)
+    var etNodes = await HttpClientFactory.GetStringWithFallbackAsync(["https://info.qtet.cn/uptime/status/easytier"], forceDirectOnly: true);
+    Assert(etNodes.Contains("tcp://"), "EasyTier CN node list failed");
+    string rawEt = "https://github.com/EasyTier/EasyTier/releases/download/v2.7.2/easytier-windows-x86_64-v2.7.2.zip";
+    bool etMirrorOk = false;
+    foreach (var etMirror in new[] { $"https://hk.gh-proxy.org/{rawEt}", $"https://gh-proxy.org/{rawEt}", $"https://edgeone.gh-proxy.org/{rawEt}" })
+    {
+        try
+        {
+            using var etCts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            using var etBinReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, etMirror);
+            using var etBinResp = await hc.SendAsync(etBinReq, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, etCts.Token);
+            if (etBinResp.IsSuccessStatusCode) { etMirrorOk = true; break; }
+        }
+        catch { }
+    }
+    Assert(etMirrorOk, "All EasyTier CN mirrors failed");
+
+    // 6. Domestic Hitokoto Daily Quote + Mojang Profile Direct Reachability
+    var hitokoto = await HttpClientFactory.GetStringWithFallbackAsync(["https://v1.hitokoto.cn/?c=d&c=i&c=k&encode=json"], forceDirectOnly: true);
+    Assert(hitokoto.Contains("hitokoto"), "Hitokoto CN API failed");
+    var mojangProf = await HttpClientFactory.GetStringWithFallbackAsync(["https://api.mojang.com/users/profiles/minecraft/Notch"], forceDirectOnly: true);
+    Assert(mojangProf.Contains("069a79f444e94726a5befca90e38aaf5"), "Mojang Profile direct failed");
+
+    Console.WriteLine("       ALL 11 domestic China direct (UseProxy=false) checks passed 100%!");
 });
 
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");

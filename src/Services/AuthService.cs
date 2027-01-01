@@ -91,10 +91,11 @@ public class AuthService
             ["scope"] = OfficialLiveScope
         };
 
-        using var resp = await HttpClientFactory.Client.PostAsync(
-            "https://login.live.com/oauth20_token.srf",
-            new FormUrlEncodedContent(form),
-            ct);
+        using var resp = await HttpClientFactory.SendWithProxyFallbackAsync(
+            () => new HttpRequestMessage(HttpMethod.Post, "https://login.live.com/oauth20_token.srf")
+            {
+                Content = new FormUrlEncodedContent(form)
+            }, ct: ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
             throw new InvalidOperationException($"微软令牌交换失败 ({(int)resp.StatusCode}): {ExtractErrorMessage(body)}");
@@ -116,10 +117,11 @@ public class AuthService
             ["scope"] = "XboxLive.signin offline_access"
         };
 
-        using var resp = await HttpClientFactory.Client.PostAsync(
-            "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode",
-            new FormUrlEncodedContent(form),
-            ct);
+        using var resp = await HttpClientFactory.SendWithProxyFallbackAsync(
+            () => new HttpRequestMessage(HttpMethod.Post, "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode")
+            {
+                Content = new FormUrlEncodedContent(form)
+            }, ct: ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
             throw new InvalidOperationException($"获取设备码失败: {ExtractErrorMessage(body)}");
@@ -155,10 +157,11 @@ public class AuthService
                 ["device_code"] = info.DeviceCode
             };
 
-            using var resp = await HttpClientFactory.Client.PostAsync(
-                "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
-                new FormUrlEncodedContent(form),
-                ct);
+            using var resp = await HttpClientFactory.SendWithProxyFallbackAsync(
+                () => new HttpRequestMessage(HttpMethod.Post, "https://login.microsoftonline.com/consumers/oauth2/v2.0/token")
+                {
+                    Content = new FormUrlEncodedContent(form)
+                }, ct: ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
 
             if (resp.IsSuccessStatusCode)
@@ -225,7 +228,11 @@ public class AuthService
                 ["scope"] = OfficialLiveScope
             };
 
-        using var resp = await HttpClientFactory.Client.PostAsync(tokenUrl, new FormUrlEncodedContent(form), ct);
+        using var resp = await HttpClientFactory.SendWithProxyFallbackAsync(
+            () => new HttpRequestMessage(HttpMethod.Post, tokenUrl)
+            {
+                Content = new FormUrlEncodedContent(form)
+            }, ct: ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
             throw new InvalidOperationException($"微软令牌自动刷新失败，请重新登录: {ExtractErrorMessage(body)}");
@@ -266,11 +273,11 @@ public class AuthService
         {
             identityToken = $"XBL3.0 x={xstsUhs};{xstsToken}"
         });
-        using var mcReq = new HttpRequestMessage(HttpMethod.Post, "https://api.minecraftservices.com/authentication/login_with_xbox")
-        {
-            Content = new StringContent(mcPayload, Encoding.UTF8, "application/json")
-        };
-        using var mcResp = await HttpClientFactory.Client.SendAsync(mcReq, ct);
+        using var mcResp = await HttpClientFactory.SendWithProxyFallbackAsync(
+            () => new HttpRequestMessage(HttpMethod.Post, "https://api.minecraftservices.com/authentication/login_with_xbox")
+            {
+                Content = new StringContent(mcPayload, Encoding.UTF8, "application/json")
+            }, ct: ct);
         var mcBody = await mcResp.Content.ReadAsStringAsync(ct);
         if (!mcResp.IsSuccessStatusCode)
             throw new InvalidOperationException($"Minecraft 服务登录失败 ({(int)mcResp.StatusCode}): {ExtractErrorMessage(mcBody)}");
@@ -280,9 +287,12 @@ public class AuthService
         int expiresIn = mcDoc.RootElement.TryGetProperty("expires_in", out var exp) ? exp.GetInt32() : 86400;
 
         // Step 4: Minecraft Profile (Username, UUID, Skin)
-        using var profReq = new HttpRequestMessage(HttpMethod.Get, "https://api.minecraftservices.com/minecraft/profile");
-        profReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", mcAccessToken);
-        using var profResp = await HttpClientFactory.Client.SendAsync(profReq, ct);
+        using var profResp = await HttpClientFactory.SendWithProxyFallbackAsync(() =>
+        {
+            var r = new HttpRequestMessage(HttpMethod.Get, "https://api.minecraftservices.com/minecraft/profile");
+            r.Headers.Authorization = new AuthenticationHeaderValue("Bearer", mcAccessToken);
+            return r;
+        }, ct: ct);
         var profBody = await profResp.Content.ReadAsStringAsync(ct);
         if (!profResp.IsSuccessStatusCode)
         {
@@ -339,14 +349,16 @@ public class AuthService
             TokenType = "JWT"
         });
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, "https://user.auth.xboxlive.com/user/authenticate")
+        using var resp = await HttpClientFactory.SendWithProxyFallbackAsync(() =>
         {
-            Content = new StringContent(payload, Encoding.UTF8, "application/json")
-        };
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        req.Headers.TryAddWithoutValidation("x-xbl-contract-version", "1");
-
-        using var resp = await HttpClientFactory.Client.SendAsync(req, ct);
+            var r = new HttpRequestMessage(HttpMethod.Post, "https://user.auth.xboxlive.com/user/authenticate")
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            };
+            r.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            r.Headers.TryAddWithoutValidation("x-xbl-contract-version", "1");
+            return r;
+        }, ct: ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
 
         // Retry with "t=" or "d=" prefix if bare token was rejected
@@ -381,14 +393,16 @@ public class AuthService
             TokenType = "JWT"
         });
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, "https://xsts.auth.xboxlive.com/xsts/authorize")
+        using var resp = await HttpClientFactory.SendWithProxyFallbackAsync(() =>
         {
-            Content = new StringContent(payload, Encoding.UTF8, "application/json")
-        };
-        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        req.Headers.TryAddWithoutValidation("x-xbl-contract-version", "1");
-
-        using var resp = await HttpClientFactory.Client.SendAsync(req, ct);
+            var r = new HttpRequestMessage(HttpMethod.Post, "https://xsts.auth.xboxlive.com/xsts/authorize")
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            };
+            r.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            r.Headers.TryAddWithoutValidation("x-xbl-contract-version", "1");
+            return r;
+        }, ct: ct);
         var body = await resp.Content.ReadAsStringAsync(ct);
 
         if (!resp.IsSuccessStatusCode)
@@ -421,7 +435,8 @@ public class AuthService
             url = "https://" + url;
         }
 
-        using var resp = await HttpClientFactory.Client.GetAsync(url, ct);
+        using var resp = await HttpClientFactory.SendWithProxyFallbackAsync(
+            () => new HttpRequestMessage(HttpMethod.Get, url), ct: ct, timeoutSec: 12);
         string apiRoot = url;
 
         // ALI (API Location Indication) header support
@@ -437,7 +452,8 @@ public class AuthService
         if (!apiRoot.EndsWith('/'))
             apiRoot += "/";
 
-        using var metaResp = await HttpClientFactory.Client.GetAsync(apiRoot, ct);
+        using var metaResp = await HttpClientFactory.SendWithProxyFallbackAsync(
+            () => new HttpRequestMessage(HttpMethod.Get, apiRoot), ct: ct, timeoutSec: 12);
         metaResp.EnsureSuccessStatusCode();
         var metaJson = await metaResp.Content.ReadAsStringAsync(ct);
 
@@ -476,10 +492,11 @@ public class AuthService
             requestUser = true
         });
 
-        using var resp = await HttpClientFactory.Client.PostAsync(
-            apiRoot + "authserver/authenticate",
-            new StringContent(payload, Encoding.UTF8, "application/json"),
-            ct);
+        using var resp = await HttpClientFactory.SendWithProxyFallbackAsync(
+            () => new HttpRequestMessage(HttpMethod.Post, apiRoot + "authserver/authenticate")
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
+            }, ct: ct, timeoutSec: 12);
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
             throw new InvalidOperationException($"外置登录失败 ({serverName}): {ExtractErrorMessage(body)}");
@@ -568,10 +585,11 @@ public class AuthService
 
         try
         {
-            using var valResp = await HttpClientFactory.Client.PostAsync(
-                account.YggdrasilApiRoot + "authserver/validate",
-                new StringContent(valPayload, Encoding.UTF8, "application/json"),
-                ct);
+            using var valResp = await HttpClientFactory.SendWithProxyFallbackAsync(
+                () => new HttpRequestMessage(HttpMethod.Post, account.YggdrasilApiRoot + "authserver/validate")
+                {
+                    Content = new StringContent(valPayload, Encoding.UTF8, "application/json")
+                }, ct: ct, timeoutSec: 10);
             if (valResp.IsSuccessStatusCode)
                 return true;
 
@@ -582,10 +600,11 @@ public class AuthService
                 clientToken = account.YggdrasilClientToken,
                 selectedProfile = new { id = account.Uuid, name = account.Username }
             });
-            using var refResp = await HttpClientFactory.Client.PostAsync(
-                account.YggdrasilApiRoot + "authserver/refresh",
-                new StringContent(refPayload, Encoding.UTF8, "application/json"),
-                ct);
+            using var refResp = await HttpClientFactory.SendWithProxyFallbackAsync(
+                () => new HttpRequestMessage(HttpMethod.Post, account.YggdrasilApiRoot + "authserver/refresh")
+                {
+                    Content = new StringContent(refPayload, Encoding.UTF8, "application/json")
+                }, ct: ct, timeoutSec: 10);
             if (!refResp.IsSuccessStatusCode)
                 return false;
 
@@ -635,9 +654,7 @@ public class AuthService
         try
         {
             var url = $"{apiRoot}sessionserver/session/minecraft/profile/{uuid.Replace("-", "")}";
-            using var resp = await HttpClientFactory.Client.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return null;
-            var json = await resp.Content.ReadAsStringAsync(ct);
+            var json = await HttpClientFactory.GetStringWithFallbackAsync([url], ct, perUrlTimeoutSec: 8);
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.TryGetProperty("properties", out var props))
             {

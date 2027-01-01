@@ -61,18 +61,7 @@ public partial class ModDetailWindow : Window
         }
         else if (!string.IsNullOrWhiteSpace(project.IconUrl))
         {
-            try
-            {
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.UriSource = new Uri(project.IconUrl);
-                bmp.DecodePixelWidth = 64;
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.EndInit();
-                bmp.Freeze();
-                ImgIcon.Source = bmp;
-            }
-            catch { }
+            _ = LoadIconViaMirrorAsync(project.IconUrl);
         }
 
         if (project.ProjectType == "modpack")
@@ -103,6 +92,29 @@ public partial class ModDetailWindow : Window
             MotionHelper.AnimateFadeIn(RootGrid, 150);
             await LoadVersionsAsync();
         };
+    }
+
+    private async Task LoadIconViaMirrorAsync(string iconUrl)
+    {
+        try
+        {
+            var bytes = await HttpClientFactory.GetBytesWithProxyFallbackAsync(
+                MirrorService.BuildModrinthCdnUrls(iconUrl), perUrlTimeoutSec: 6);
+            if (bytes.Length == 0) return;
+
+            using var ms = new MemoryStream(bytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            bmp.DecodePixelWidth = 64;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+
+            await Dispatcher.InvokeAsync(() => ImgIcon.Source = bmp);
+        }
+        catch { }
     }
 
     private async Task LoadVersionsAsync()

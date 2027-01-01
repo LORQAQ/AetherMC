@@ -51,31 +51,7 @@ public class ThumbnailCacheService
                 try
                 {
                     var candidateUrls = MirrorService.BuildModrinthCdnUrls(url);
-                    bytes = Array.Empty<byte>();
-                    foreach (var u in candidateUrls)
-                    {
-                        try
-                        {
-                            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                            cts.CancelAfter(TimeSpan.FromSeconds(5));
-                            bytes = await HttpClientFactory.Client.GetByteArrayAsync(u, cts.Token);
-                            if (bytes.Length > 0) break;
-                        }
-                        catch
-                        {
-                            if (HttpClientFactory.HasActiveSystemProxy)
-                            {
-                                try
-                                {
-                                    using var cts2 = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                                    cts2.CancelAfter(TimeSpan.FromSeconds(5));
-                                    bytes = await HttpClientFactory.DirectApiClient.GetByteArrayAsync(u, cts2.Token);
-                                    if (bytes.Length > 0) break;
-                                }
-                                catch { }
-                            }
-                        }
-                    }
+                    bytes = await HttpClientFactory.GetBytesWithProxyFallbackAsync(candidateUrls, ct, perUrlTimeoutSec: 5);
                     if (bytes.Length == 0) return null;
                     if (bytes.Length <= 2 * 1024 * 1024)
                     {

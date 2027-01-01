@@ -70,7 +70,9 @@ public class SkinAvatarService
         {
             byte[] bytes = File.Exists(account.SkinUrl)
                 ? await File.ReadAllBytesAsync(account.SkinUrl, ct)
-                : await HttpClientFactory.Client.GetByteArrayAsync(account.SkinUrl, ct);
+                : await HttpClientFactory.GetBytesWithProxyFallbackAsync(
+                    MirrorService.BuildModrinthCdnUrls(account.SkinUrl), ct, perUrlTimeoutSec: 8);
+            if (bytes.Length == 0) return null;
             _rawSkinCache[account.SkinUrl] = bytes;
             return bytes;
         }

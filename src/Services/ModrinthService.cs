@@ -681,14 +681,11 @@ public class ModrinthService
         };
 
         var bodyJson = JsonSerializer.Serialize(payloadObj);
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{ApiBase}/version_files/update")
-        {
-            Content = new StringContent(bodyJson, Encoding.UTF8, "application/json")
-        };
-        using var resp = await HttpClientFactory.Client.SendAsync(req, ct);
-        resp.EnsureSuccessStatusCode();
-
-        var respText = await resp.Content.ReadAsStringAsync(ct);
+        var respText = await HttpClientFactory.PostJsonWithFallbackAsync(
+            MirrorService.BuildModrinthApiUrls("/version_files/update"),
+            bodyJson,
+            ct,
+            perUrlTimeoutSec: 10);
         var map = JsonSerializer.Deserialize<Dictionary<string, ModrinthProjectVersion>>(respText, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         if (map == null) return 0;
 

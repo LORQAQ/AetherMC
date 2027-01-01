@@ -98,12 +98,10 @@ public static class DailyQuoteService
     {
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromMilliseconds(3200));
-            using var resp = await HttpClientFactory.Client.GetAsync("https://v1.hitokoto.cn/?c=d&c=i&c=k&encode=json", cts.Token);
-            if (!resp.IsSuccessStatusCode) return null;
-
-            var json = await resp.Content.ReadAsStringAsync(cts.Token);
+            var json = await HttpClientFactory.GetStringWithFallbackAsync(
+                ["https://v1.hitokoto.cn/?c=d&c=i&c=k&encode=json"],
+                ct,
+                perUrlTimeoutSec: 3);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var text = root.TryGetProperty("hitokoto", out var h) ? h.GetString()?.Trim() : null;

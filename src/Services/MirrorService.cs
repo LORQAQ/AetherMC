@@ -44,13 +44,14 @@ public class MirrorService
             var sw = Stopwatch.StartNew();
             try
             {
-                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(TimeSpan.FromSeconds(6));
                 // Download actual manifest payload (~100 KB) to measure genuine transfer throughput, not just a 0-byte HEAD!
-                using var req = new HttpRequestMessage(HttpMethod.Get, t.Url);
-                using var resp = await HttpClientFactory.Client.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token);
+                using var resp = await HttpClientFactory.SendWithProxyFallbackAsync(
+                    () => new HttpRequestMessage(HttpMethod.Get, t.Url),
+                    HttpCompletionOption.ResponseContentRead,
+                    ct,
+                    timeoutSec: 6);
                 resp.EnsureSuccessStatusCode();
-                var payload = await resp.Content.ReadAsByteArrayAsync(cts.Token);
+                var payload = await resp.Content.ReadAsByteArrayAsync(ct);
                 sw.Stop();
                 if (payload.Length < 1024)
                     return new MirrorPingResult { Mode = t.Mode, Name = t.Name, LatencyMs = -1 };
@@ -215,10 +216,11 @@ public class MirrorService
 
     public static List<string> BuildModrinthApiUrls(string relativePathWithLeadingSlash)
     {
+        // Always prioritize domestic MCIM first so China direct network works cleanly even on non-zh Windows;
+        // hedged 900ms racing automatically queries official API in parallel if MCIM is ever slow.
         var mcim = $"{McimBase}/modrinth/v2{relativePathWithLeadingSlash}";
         var official = $"https://api.modrinth.com/v2{relativePathWithLeadingSlash}";
-        bool isZh = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-        return isZh ? new List<string> { mcim, official } : new List<string> { official, mcim };
+        return new List<string> { mcim, official };
     }
 
     public static List<string> BuildCurseForgeApiUrls(string relativePathWithLeadingSlash)
@@ -237,9 +239,12 @@ public class MirrorService
         string? mcimUrl = null;
         if (originalUrl.StartsWith("https://cdn.modrinth.com/", StringComparison.OrdinalIgnoreCase))
             mcimUrl = $"{McimBase}/" + originalUrl["https://cdn.modrinth.com/".Length..];
+        else if (originalUrl.StartsWith("https://media.forgecdn.net/", StringComparison.OrdinalIgnoreCase))
+            mcimUrl = $"{McimBase}/" + originalUrl["https://media.forgecdn.net/".Length..];
+        else if (originalUrl.StartsWith("https://mediafilez.forgecdn.net/", StringComparison.OrdinalIgnoreCase))
+            mcimUrl = $"{McimBase}/" + originalUrl["https://mediafilez.forgecdn.net/".Length..];
 
-        bool isZh = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-        if (isZh && mcimUrl != null)
+        if (mcimUrl != null)
         {
             list.Add(mcimUrl);
             list.Add(originalUrl);
@@ -247,7 +252,6 @@ public class MirrorService
         else
         {
             list.Add(originalUrl);
-            if (mcimUrl != null) list.Add(mcimUrl);
         }
         return list;
     }

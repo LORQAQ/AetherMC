@@ -316,12 +316,14 @@ public sealed class FriendMultiplayerService : IDisposable
 
         var zipName = $"easytier-windows-x86_64-{EasyTierVersion}.zip";
         var rawUrl = $"https://github.com/EasyTier/EasyTier/releases/download/{EasyTierVersion}/{zipName}";
+        // All domestic GitHub proxy mirrors verified HTTP 200 directly in China without VPN!
         var candidateUrls = new List<string>
         {
+            $"https://hk.gh-proxy.org/{rawUrl}",
             $"https://gh-proxy.org/{rawUrl}",
-            rawUrl,
-            $"https://gh-proxy.com/{rawUrl}",
-            $"https://ghproxy.net/{rawUrl}"
+            $"https://edgeone.gh-proxy.org/{rawUrl}",
+            $"https://wget.la/{rawUrl}",
+            rawUrl
         };
 
         var zipPath = Path.Combine(storage.CacheDirectory, zipName);
@@ -392,12 +394,13 @@ public sealed class FriendMultiplayerService : IDisposable
 
         var candidates = new HashSet<string>(BuiltInChinaEasyTierRelays, StringComparer.OrdinalIgnoreCase);
 
-        // Fetch fresh community domestic China EasyTier nodes dynamically
+        // Fetch fresh community domestic China EasyTier nodes dynamically (with domestic-direct & stale-proxy resilience)
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(4));
-            var statusHtml = await HttpClientFactory.Client.GetStringAsync("https://info.qtet.cn/uptime/status/easytier", cts.Token);
+            var statusHtml = await HttpClientFactory.GetStringWithFallbackAsync(
+                ["https://info.qtet.cn/uptime/status/easytier"],
+                ct,
+                perUrlTimeoutSec: 4);
             foreach (Match m in EasyTierUriRegex.Matches(statusHtml))
                 candidates.Add(m.Value);
         }
@@ -720,77 +723,91 @@ public sealed class FriendMultiplayerService : IDisposable
         await File.WriteAllTextAsync(askPass, "@echo.", Encoding.ASCII, ct);
         _tempAskPassPath = askPass;
 
-        var args = $"-p 443 -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o PubkeyAuthentication=no -o ServerAliveInterval=25 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -R0:127.0.0.1:{localMcPort} -L{inspectPort}:localhost:4300 tcp@a.pinggy.io";
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = sshPath,
-            Arguments = args,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            CreateNoWindow = true
-        };
-        psi.Environment["SSH_ASKPASS"] = askPass;
-        psi.Environment["SSH_ASKPASS_REQUIRE"] = "force";
-        psi.Environment["DISPLAY"] = "none";
-
-        var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        var stderrBuf = new StringBuilder();
-        proc.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (stderrBuf) stderrBuf.AppendLine(e.Data); };
-        proc.OutputDataReceived += (_, _) => { };
-
-        if (!proc.Start())
-            throw new InvalidOperationException("无法启动内置联机隧道进程。");
-
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
-        _hostProcess = proc;
-
+        // free.pinggy.io with -T connects cleanly directly from China without PTY disconnect resets (a.pinggy.io as fallback)
+        string[] relayHosts = ["tcp@free.pinggy.io", "tcp@a.pinggy.io"];
         string? publicEndpoint = null;
-        var deadline = DateTime.UtcNow.AddSeconds(14);
+        string lastErr = "";
+        Process? proc = null;
+
         using var localHttp = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(2) };
-
-        while (DateTime.UtcNow < deadline && !ct.IsCancellationRequested)
+        foreach (var relayHost in relayHosts)
         {
-            if (proc.HasExited)
-            {
-                string err;
-                lock (stderrBuf) err = stderrBuf.ToString().Trim();
-                StopHostRoom();
-                throw new InvalidOperationException($"公网中转连接失败：{(string.IsNullOrWhiteSpace(err) ? "远程中转未响应" : err)}");
-            }
+            ct.ThrowIfCancellationRequested();
+            var args = $"-p 443 -T -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -o PubkeyAuthentication=no -o ConnectTimeout=7 -o ServerAliveInterval=25 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -R0:127.0.0.1:{localMcPort} -L{inspectPort}:localhost:4300 {relayHost}";
 
-            try
+            var psi = new ProcessStartInfo
             {
-                var json = await localHttp.GetStringAsync($"http://127.0.0.1:{inspectPort}/urls", ct);
-                using var doc = JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("urls", out var urlsEl) && urlsEl.ValueKind == JsonValueKind.Array)
+                FileName = sshPath,
+                Arguments = args,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
+                CreateNoWindow = true
+            };
+            psi.Environment["SSH_ASKPASS"] = askPass;
+            psi.Environment["SSH_ASKPASS_REQUIRE"] = "force";
+            psi.Environment["DISPLAY"] = "none";
+
+            var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            var stderrBuf = new StringBuilder();
+            p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (stderrBuf) stderrBuf.AppendLine(e.Data); };
+            p.OutputDataReceived += (_, _) => { };
+
+            if (!p.Start())
+                throw new InvalidOperationException("无法启动内置联机隧道进程。");
+
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            _hostProcess = p;
+            proc = p;
+
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < deadline && !ct.IsCancellationRequested)
+            {
+                if (p.HasExited)
                 {
-                    foreach (var u in urlsEl.EnumerateArray())
+                    lock (stderrBuf) lastErr = stderrBuf.ToString().Trim();
+                    break;
+                }
+
+                try
+                {
+                    var json = await localHttp.GetStringAsync($"http://127.0.0.1:{inspectPort}/urls", ct);
+                    using var doc = JsonDocument.Parse(json);
+                    if (doc.RootElement.TryGetProperty("urls", out var urlsEl) && urlsEl.ValueKind == JsonValueKind.Array)
                     {
-                        var s = u.GetString();
-                        if (!string.IsNullOrWhiteSpace(s) && s.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase))
+                        foreach (var u in urlsEl.EnumerateArray())
                         {
-                            publicEndpoint = s["tcp://".Length..].Trim();
-                            break;
+                            var s = u.GetString();
+                            if (!string.IsNullOrWhiteSpace(s) && s.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase))
+                            {
+                                publicEndpoint = s["tcp://".Length..].Trim();
+                                break;
+                            }
                         }
                     }
+                    if (!string.IsNullOrEmpty(publicEndpoint)) break;
                 }
-                if (!string.IsNullOrEmpty(publicEndpoint)) break;
-            }
-            catch { }
+                catch { }
 
-            await Task.Delay(350, ct);
+                await Task.Delay(350, ct);
+            }
+
+            if (!string.IsNullOrEmpty(publicEndpoint))
+                break;
+
+            KillAndDisposeProcess(p);
+            _hostProcess = null;
+            proc = null;
         }
 
         CleanupTempAskPass();
 
-        if (string.IsNullOrEmpty(publicEndpoint))
+        if (string.IsNullOrEmpty(publicEndpoint) || proc == null)
         {
             StopHostRoom();
-            throw new TimeoutException("创建公网中转隧道超时，请稍后重试或改用「国内 P2P」模式。");
+            throw new InvalidOperationException($"公网中转连接失败：{(string.IsNullOrWhiteSpace(lastErr) ? "远程中转未响应，建议切换至「国内 P2P」模式" : lastErr)}");
         }
 
         int colon = publicEndpoint.LastIndexOf(':');

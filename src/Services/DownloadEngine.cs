@@ -623,21 +623,26 @@ public class DownloadEngine
         try
         {
             int hdrTimeoutSec = item.ExpectedSize < 256 * 1024 ? 6 : 10;
-
-            using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            hdrCts.CancelAfter(TimeSpan.FromSeconds(hdrTimeoutSec));
-            HttpResponseMessage resp;
-            try
+            var bulkClients = HttpClientFactory.GetOrderedClients(url, bulk: true);
+            HttpResponseMessage? resp = null;
+            for (int ci = 0; ci < bulkClients.Length; ci++)
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
+                try
+                {
+                    using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    hdrCts.CancelAfter(TimeSpan.FromSeconds(hdrTimeoutSec));
+                    using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                    resp = await bulkClients[ci].SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
+                    break;
+                }
+                catch when (!ct.IsCancellationRequested && ci < bulkClients.Length - 1)
+                {
+                }
             }
-            catch when (!ct.IsCancellationRequested && HttpClientFactory.HasActiveSystemProxy)
+            if (resp == null)
             {
-                using var reqDirect = new HttpRequestMessage(HttpMethod.Get, url);
-                using var directCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                directCts.CancelAfter(TimeSpan.FromSeconds(hdrTimeoutSec));
-                resp = await HttpClientFactory.DirectBulkDownloadClient.SendAsync(reqDirect, HttpCompletionOption.ResponseHeadersRead, directCts.Token);
+                RecordHostFailure(url);
+                return null;
             }
             using (resp)
             {
@@ -771,15 +776,22 @@ public class DownloadEngine
                 {
                     Exception? segErr = null;
                     var attempts = new List<(string Url, HttpClient Client)>();
-                    var primaryClient = (useDualPath && segIdx % 3 == 2)
+                    var primaryClients = HttpClientFactory.GetOrderedClients(primaryUrl, bulk: true);
+                    var primaryClient = (useDualPath && !HttpClientFactory.IsChinaDomesticHost(primaryUrl) && segIdx % 3 == 2)
                         ? HttpClientFactory.DirectBulkDownloadClient
-                        : HttpClientFactory.BulkDownloadClient;
+                        : primaryClients[0];
                     attempts.Add((primaryUrl, primaryClient));
-                    if (primaryClient != HttpClientFactory.BulkDownloadClient)
-                        attempts.Add((primaryUrl, HttpClientFactory.BulkDownloadClient));
+                    foreach (var altClient in primaryClients)
+                    {
+                        if (!ReferenceEquals(altClient, primaryClient))
+                            attempts.Add((primaryUrl, altClient));
+                    }
                     if (backupUrl != null)
-                        attempts.Add((backupUrl, HttpClientFactory.BulkDownloadClient));
-                    attempts.Add((primaryUrl, HttpClientFactory.BulkDownloadClient));
+                    {
+                        foreach (var bc in HttpClientFactory.GetOrderedClients(backupUrl, bulk: true))
+                            attempts.Add((backupUrl, bc));
+                    }
+                    attempts.Add((primaryUrl, primaryClients[0]));
 
                     for (int attemptIdx = 0; attemptIdx < attempts.Count; attemptIdx++)
                     {
@@ -861,21 +873,26 @@ public class DownloadEngine
         var sw = Stopwatch.StartNew();
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(5));
-            HttpResponseMessage resp;
-            try
+            var bulkClients = HttpClientFactory.GetOrderedClients(url, bulk: true);
+            HttpResponseMessage? resp = null;
+            for (int ci = 0; ci < bulkClients.Length; ci++)
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                req.Headers.Range = new RangeHeaderValue(0, RaceProbeBytes - 1);
-                resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                try
+                {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(TimeSpan.FromSeconds(5));
+                    using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                    req.Headers.Range = new RangeHeaderValue(0, RaceProbeBytes - 1);
+                    resp = await bulkClients[ci].SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                    break;
+                }
+                catch when (!ct.IsCancellationRequested && ci < bulkClients.Length - 1)
+                {
+                }
             }
-            catch when (!ct.IsCancellationRequested && HttpClientFactory.HasActiveSystemProxy)
-            {
-                using var reqDirect = new HttpRequestMessage(HttpMethod.Get, url);
-                reqDirect.Headers.Range = new RangeHeaderValue(0, RaceProbeBytes - 1);
-                resp = await HttpClientFactory.DirectBulkDownloadClient.SendAsync(reqDirect, HttpCompletionOption.ResponseHeadersRead, cts.Token);
-            }
+            if (resp == null) return null;
+            using var readAllCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            readAllCts.CancelAfter(TimeSpan.FromSeconds(6));
             using (resp)
             {
                 if (resp.StatusCode != HttpStatusCode.PartialContent)
@@ -885,7 +902,7 @@ public class DownloadEngine
                 if (totalLen is not long len || len < chunkThreshold)
                     return null;
 
-                var data = await resp.Content.ReadAsByteArrayAsync(cts.Token);
+                var data = await resp.Content.ReadAsByteArrayAsync(readAllCts.Token);
                 sw.Stop();
                 if (data.Length == 0)
                     return null;
@@ -909,21 +926,26 @@ public class DownloadEngine
         Action<long>? onBytesReceived,
         CancellationToken ct)
     {
-        using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        hdrCts.CancelAfter(TimeSpan.FromSeconds(10));
-        HttpResponseMessage resp;
-        try
+        var bulkClients = HttpClientFactory.GetOrderedClients(url, bulk: true);
+        HttpResponseMessage? resp = null;
+        Exception? lastErr = null;
+        for (int ci = 0; ci < bulkClients.Length; ci++)
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            resp = await HttpClientFactory.BulkDownloadClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
+            try
+            {
+                using var hdrCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                hdrCts.CancelAfter(TimeSpan.FromSeconds(10));
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                resp = await bulkClients[ci].SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hdrCts.Token);
+                break;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ci < bulkClients.Length - 1)
+            {
+                lastErr = ex;
+            }
         }
-        catch when (!ct.IsCancellationRequested && HttpClientFactory.HasActiveSystemProxy)
-        {
-            using var reqDirect = new HttpRequestMessage(HttpMethod.Get, url);
-            using var dCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            dCts.CancelAfter(TimeSpan.FromSeconds(10));
-            resp = await HttpClientFactory.DirectBulkDownloadClient.SendAsync(reqDirect, HttpCompletionOption.ResponseHeadersRead, dCts.Token);
-        }
+        if (resp == null)
+            throw lastErr ?? new IOException($"无法连接下载源: {url}");
         using (resp)
         {
             resp.EnsureSuccessStatusCode();

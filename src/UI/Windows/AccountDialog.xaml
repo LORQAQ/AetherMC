@@ -111,7 +111,7 @@
                 <StackPanel Margin="4,4,4,10">
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                         <Button Content="LittleSkin" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnPresetLittleSkin"/>
-                        <Button Content="红石皮肤站" Style="{StaticResource ChipButton}" Click="OnPresetRedstone"/>
+                        <Button Content="高校联盟 (MUA)" Style="{StaticResource ChipButton}" Click="OnPresetMual"/>
                     </StackPanel>
 
                     <TextBlock Text="认证服务器" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>

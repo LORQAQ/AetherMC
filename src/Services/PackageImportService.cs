@@ -856,28 +856,15 @@ public class PackageImportService
                 {
                     var payload = JsonSerializer.Serialize(new { fileIds = chunk });
                     string? json = null;
-                    foreach (var postUrl in MirrorService.BuildCurseForgeApiUrls("/mods/files"))
+                    try
                     {
-                        foreach (var hc in HttpClientFactory.HasActiveSystemProxy
-                            ? new[] { HttpClientFactory.Client, HttpClientFactory.DirectApiClient }
-                            : new[] { HttpClientFactory.Client })
-                        {
-                            try
-                            {
-                                using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-                                cts.CancelAfter(TimeSpan.FromSeconds(10));
-                                using var content = new System.Net.Http.StringContent(payload, Encoding.UTF8, "application/json");
-                                using var resp = await hc.PostAsync(postUrl, content, cts.Token);
-                                if (resp.IsSuccessStatusCode)
-                                {
-                                    json = await resp.Content.ReadAsStringAsync(cts.Token);
-                                    break;
-                                }
-                            }
-                            catch { }
-                        }
-                        if (!string.IsNullOrWhiteSpace(json)) break;
+                        json = await HttpClientFactory.PostJsonWithFallbackAsync(
+                            MirrorService.BuildCurseForgeApiUrls("/mods/files"),
+                            payload,
+                            token,
+                            perUrlTimeoutSec: 10);
                     }
+                    catch { }
                     if (string.IsNullOrWhiteSpace(json)) return;
                     using var doc = JsonDocument.Parse(json);
                     if (!doc.RootElement.TryGetProperty("data", out var dataArr) || dataArr.ValueKind != JsonValueKind.Array)
@@ -1015,14 +1002,15 @@ public class PackageImportService
         }
         catch { }
 
-        // Fallback: api.cfwidget.com
+        // Fallback: api.cfwidget.com (with stale-proxy fallback)
         if (string.IsNullOrWhiteSpace(fileName))
         {
             try
             {
-                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(TimeSpan.FromSeconds(12));
-                var json = await HttpClientFactory.Client.GetStringAsync($"https://api.cfwidget.com/{projectId}", cts.Token);
+                var json = await HttpClientFactory.GetStringWithFallbackAsync(
+                    [$"https://api.cfwidget.com/{projectId}"],
+                    ct,
+                    perUrlTimeoutSec: 10);
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.Array)
                 {
@@ -1069,18 +1057,10 @@ public class PackageImportService
         string mcim = $"{MirrorService.McimBase}/files/{p1}/{p2}/{encodedName}";
         string edge = $"https://edge.forgecdn.net/files/{p1}/{p2}/{encodedName}";
 
-        bool isZh = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-        // Both MCIM and mediafilez.forgecdn.net work directly in China without VPN (edge.forgecdn.net returns 404 for many newer files!)
-        if (isZh)
-        {
-            list.Add(mcim);
-            list.Add(media);
-        }
-        else
-        {
-            list.Add(media);
-            list.Add(mcim);
-        }
+        // Always prioritize domestic MCIM + mediafilez.forgecdn.net (both verified fast directly in China without VPN;
+        // edge.forgecdn.net returns 404 for many newer files so keep as final fallback).
+        list.Add(mcim);
+        list.Add(media);
 
         if (!string.IsNullOrWhiteSpace(explicitUrl) && !list.Contains(explicitUrl, StringComparer.OrdinalIgnoreCase))
             list.Add(explicitUrl);

@@ -277,28 +277,9 @@ public class CurseForgeService
     }
 
     /// <summary>
-    /// Fetches JSON from CurseTools while cleanly upgrading any reverse-proxy 302 http:// canonical redirects back to https://.
+    /// Fetches JSON from CurseForge mirrors while cleanly upgrading any reverse-proxy 302 http:// redirects
+    /// and automatically falling back between System Proxy and Direct China network.
     /// </summary>
-    public static async Task<string> GetJsonSafeHttpsAsync(string url, CancellationToken ct)
-    {
-        string current = url;
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            using var resp = await HttpClientFactory.Client.GetAsync(current, ct);
-            int code = (int)resp.StatusCode;
-            if (code is 301 or 302 or 307 or 308 && resp.Headers.Location != null)
-            {
-                var loc = resp.Headers.Location.IsAbsoluteUri
-                    ? resp.Headers.Location.ToString()
-                    : new Uri(new Uri(current), resp.Headers.Location).ToString();
-                if (loc.StartsWith("http://api.curse.tools/", StringComparison.OrdinalIgnoreCase))
-                    loc = "https://" + loc["http://".Length..];
-                current = loc;
-                continue;
-            }
-            resp.EnsureSuccessStatusCode();
-            return await resp.Content.ReadAsStringAsync(ct);
-        }
-        throw new System.Net.Http.HttpRequestException("CurseForge API 重定向次数过多");
-    }
+    public static Task<string> GetJsonSafeHttpsAsync(string url, CancellationToken ct) =>
+        HttpClientFactory.GetStringWithFallbackAsync([url], ct, perUrlTimeoutSec: 10);
 }
