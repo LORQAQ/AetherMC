@@ -129,6 +129,8 @@ public class ModrinthProjectHit : INotifyPropertyChanged
         "modpack" => "整合包",
         "resourcepack" => "资源包",
         "shader" => "光影包",
+        "datapack" => "数据包",
+        "world" => "地图存档",
         _ => ProjectType
     };
 }

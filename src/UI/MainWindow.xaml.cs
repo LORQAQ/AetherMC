@@ -73,6 +73,7 @@ public partial class MainWindow : Window
     private DateTime _lastParallaxUtc = DateTime.MinValue;
     private string _currentModrinthType = "mod";
     private bool _useCurseForgeSource = false;
+    private bool _isUpdatingDownloadTab = false;
     private int _modrinthPageIndex = 0;
     private int _modrinthTotalHits = 0;
     private const int ModrinthPageSize = 20;
@@ -1909,18 +1910,67 @@ public partial class MainWindow : Window
         {
             _currentModrinthType = DlTabModpacks.IsChecked == true ? "modpack"
                 : DlTabResourcePacks.IsChecked == true ? "resourcepack"
-                : DlTabShaders.IsChecked == true ? "shader" : "mod";
+                : DlTabShaders.IsChecked == true ? "shader"
+                : DlTabDatapacks.IsChecked == true ? "datapack"
+                : DlTabWorlds.IsChecked == true ? "world" : "mod";
+
+            // Modrinth does not host World/Map saves yet -> seamlessly lock to CurseForge on the 地图 tab!
+            _isUpdatingDownloadTab = true;
+            try
+            {
+                if (_currentModrinthType == "world")
+                {
+                    SrcModrinth.IsEnabled = false;
+                    SrcModrinth.ToolTip = "Modrinth 暂未收录地图存档，已自动切换 CurseForge（国内 MCIM 镜像直连）";
+                    if (SrcCurseForge.IsChecked != true)
+                    {
+                        SrcCurseForge.IsChecked = true;
+                        _useCurseForgeSource = true;
+                    }
+                }
+                else
+                {
+                    SrcModrinth.IsEnabled = true;
+                    SrcModrinth.ToolTip = null;
+                }
+            }
+            finally { _isUpdatingDownloadTab = false; }
 
             CmbModrinthLoader.Visibility = (_currentModrinthType == "mod" || _currentModrinthType == "modpack") ? Visibility.Visible : Visibility.Collapsed;
+            RebuildResourceQuickChips();
             _modrinthPageIndex = 0;
             PopulateModrinthMcVersionFilter();
             _ = SearchResourcesAsync();
         }
     }
 
+    private void RebuildResourceQuickChips()
+    {
+        if (PanelResourceQuickChips == null) return;
+        PanelResourceQuickChips.Children.Clear();
+
+        (string Label, string Query)[] chips = _currentModrinthType switch
+        {
+            "modpack" => [("性能优化", "优化"), ("史诗冒险", "冒险"), ("丧尸惊变", "惊变"), ("空岛生存", "空岛")],
+            "resourcepack" => [("原版高清", "高清"), ("生物动画", "动画"), ("宣传片风", "卡通"), ("暗黑界面", "暗黑")],
+            "shader" => [("低配流畅", "低配"), ("互补光影", "互补"), ("电影写实", "写实"), ("体素光追", "光追")],
+            "datapack" => [("地形重塑", "地形"), ("地牢结构", "地牢"), ("下界重塑", "下界"), ("末地重塑", "末地"), ("连锁挖矿", "连锁")],
+            "world" => [("空岛生存", "空岛"), ("单方块", "单方块"), ("跑酷挑战", "跑酷"), ("冒险解谜", "冒险"), ("恐怖逃脱", "恐怖"), ("现代城市", "城市")],
+            _ => [("性能优化", "钠"), ("机械动力", "机械动力"), ("拔刀剑", "拔刀剑"), ("小地图", "小地图")]
+        };
+
+        var style = (Style)FindResource("ChipButton");
+        foreach (var (label, query) in chips)
+        {
+            var btn = new Button { Content = label, Tag = query, Style = style, Margin = new Thickness(0, 0, 6, 0) };
+            btn.Click += OnModrinthQuickTagClick;
+            PanelResourceQuickChips.Children.Add(btn);
+        }
+    }
+
     private void OnResourceSourceChanged(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded || SrcCurseForge == null) return;
+        if (!IsLoaded || _isUpdatingDownloadTab || SrcCurseForge == null) return;
         _useCurseForgeSource = SrcCurseForge.IsChecked == true;
         _modrinthPageIndex = 0;
         if (DlPanelModrinth.Visibility == Visibility.Visible)
@@ -2367,14 +2417,37 @@ public partial class MainWindow : Window
         else if (dlg.SelectedTargetGameVersion != null)
         {
             var target = dlg.SelectedTargetGameVersion;
-            _queue.Enqueue($"安装 {project.Title}", async (progress, ct) =>
+            if (project.ProjectType == "datapack" && !string.IsNullOrWhiteSpace(dlg.SelectedTargetWorldName))
             {
-                int count = await _modrinth.InstallResourceAsync(
-                    dlg.SelectedVersionToInstall, project.ProjectType, target,
-                    !isCf && dlg.InstallDependencies, _config.MaxDownloadConcurrency, _config.EnableChunkedDownload, progress, ct);
-                Dispatcher.Invoke(() => { RefreshLocalVersions(); ShowToast($"{project.Title} 已安装 ({count} 个文件)"); });
-            });
-            ShowToast($"正在安装 {project.Title}");
+                var worldName = dlg.SelectedTargetWorldName;
+                _queue.Enqueue($"数据包 {project.Title}", async (progress, ct) =>
+                {
+                    await _modrinth.InstallDatapackAsync(dlg.SelectedVersionToInstall, target, worldName, _config.EnableChunkedDownload, progress, ct);
+                    Dispatcher.Invoke(() => ShowToast($"{project.Title} 已安装到存档「{worldName}」"));
+                });
+                ShowToast($"正在安装数据包到「{worldName}」");
+            }
+            else if (project.ProjectType == "world")
+            {
+                var customMapName = dlg.CustomWorldMapName ?? project.Title;
+                _queue.Enqueue($"地图 {project.Title}", async (progress, ct) =>
+                {
+                    var installedWorld = await _modrinth.InstallWorldMapAsync(dlg.SelectedVersionToInstall, target, customMapName, _config.EnableChunkedDownload, progress, ct);
+                    Dispatcher.Invoke(() => ShowToast($"地图「{installedWorld}」已解压至 saves，进游戏单人模式即可游玩"));
+                });
+                ShowToast($"正在安装地图 {project.Title}");
+            }
+            else
+            {
+                _queue.Enqueue($"安装 {project.Title}", async (progress, ct) =>
+                {
+                    int count = await _modrinth.InstallResourceAsync(
+                        dlg.SelectedVersionToInstall, project.ProjectType, target,
+                        !isCf && dlg.InstallDependencies, _config.MaxDownloadConcurrency, _config.EnableChunkedDownload, progress, ct);
+                    Dispatcher.Invoke(() => { RefreshLocalVersions(); ShowToast($"{project.Title} 已安装 ({count} 个文件)"); });
+                });
+                ShowToast($"正在安装 {project.Title}");
+            }
         }
     }
 

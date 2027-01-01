@@ -26,6 +26,8 @@ public class CurseForgeService
         "modpack" => 4471,
         "resourcepack" => 12,
         "shader" => 6552,
+        "datapack" => 6945,
+        "world" => 17,
         _ => 6 // mods
     };
 

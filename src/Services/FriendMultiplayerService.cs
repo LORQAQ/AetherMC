@@ -131,7 +131,7 @@ public sealed class FriendMultiplayerService : IDisposable
 
     public static string EncodeP2PInviteCode(string netId, string secret, int mcPort, bool offlineCompatible, IReadOnlyList<string> relays)
     {
-        var relayStr = string.Join(";", relays.Take(2).Select(r => r.Replace("tcp://", "", StringComparison.OrdinalIgnoreCase)));
+        var relayStr = string.Join(";", relays.Take(3).Select(r => r.Replace("tcp://", "", StringComparison.OrdinalIgnoreCase)));
         var payload = $"E|{netId}|{secret}|{mcPort}|{(offlineCompatible ? 'O' : 'M')}|{relayStr}";
         return "AE-" + ToBase64Url(payload);
     }
@@ -601,7 +601,7 @@ public sealed class FriendMultiplayerService : IDisposable
             if (fastest.Count == 0)
                 throw new InvalidOperationException("当前未能连上国内 EasyTier 引导节点，请稍后重试或切换为「IPv6 直连 / 公网中转」。");
 
-            relays.AddRange(fastest.Take(2).Select(n => n.Uri));
+            relays.AddRange(fastest.Take(3).Select(n => n.Uri));
             relayDesc = $"国内低延迟引导 {fastest[0].LatencyMs} ms (打通后 P2P 直连)";
         }
 

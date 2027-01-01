@@ -31,6 +31,8 @@ public partial class ModDetailWindow : Window
     public ModrinthProjectVersion? SelectedVersionToInstall { get; private set; }
     public LocalVersionInfo? SelectedTargetGameVersion { get; private set; }
     public string? CustomModpackInstanceName { get; private set; }
+    public string? SelectedTargetWorldName { get; private set; }
+    public string? CustomWorldMapName { get; private set; }
     public string? DownloadLocalFilePath { get; private set; }
     public bool InstallDependencies => !_isCurseForge && ChkAutoDeps.IsChecked == true;
 
@@ -77,6 +79,19 @@ public partial class ModDetailWindow : Window
             CmbTargetVersion.ItemsSource = _localVersions;
             CmbTargetVersion.SelectedItem = currentSelected ?? _localVersions.FirstOrDefault();
             ChkAutoDeps.Visibility = (!_isCurseForge && project.ProjectType == "mod") ? Visibility.Visible : Visibility.Collapsed;
+
+            if (project.ProjectType == "datapack")
+            {
+                PanelTargetWorld.Visibility = Visibility.Visible;
+                BtnInstall.Content = "安装数据包";
+                RefreshWorldSavesList();
+            }
+            else if (project.ProjectType == "world")
+            {
+                PanelWorldMapName.Visibility = Visibility.Visible;
+                TxtWorldMapName.Text = GameInstallerService.SanitizeFolderName(project.Title);
+                BtnInstall.Content = "安装地图";
+            }
         }
 
         if (_preferLocalDownload)
@@ -160,8 +175,29 @@ public partial class ModDetailWindow : Window
         }
     }
 
+    private void RefreshWorldSavesList()
+    {
+        if (_project.ProjectType != "datapack") return;
+        var target = CmbTargetVersion.SelectedItem as LocalVersionInfo;
+        var worlds = target != null ? ModrinthService.ListWorldSaves(target.GameDirectory) : new List<string>();
+        CmbTargetWorld.ItemsSource = worlds;
+        if (worlds.Count > 0)
+        {
+            CmbTargetWorld.SelectedIndex = 0;
+            CmbTargetWorld.IsEnabled = true;
+            TxtNoWorldHint.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            CmbTargetWorld.SelectedIndex = -1;
+            CmbTargetWorld.IsEnabled = false;
+            TxtNoWorldHint.Visibility = Visibility.Visible;
+        }
+    }
+
     private async void OnTargetVersionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
+        RefreshWorldSavesList();
         if (IsLoaded)
             await LoadVersionsAsync();
     }
@@ -245,6 +281,20 @@ public partial class ModDetailWindow : Window
                 return;
             }
             SelectedTargetGameVersion = target;
+            if (_project.ProjectType == "datapack")
+            {
+                var world = CmbTargetWorld.SelectedItem as string;
+                if (string.IsNullOrWhiteSpace(world))
+                {
+                    MessageBox.Show("当前版本下还没有游戏存档（saves），请先启动游戏新建一个世界，或点击「下载到本地」手动放入 datapacks 文件夹。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                SelectedTargetWorldName = world;
+            }
+            else if (_project.ProjectType == "world")
+            {
+                CustomWorldMapName = TxtWorldMapName.Text.Trim();
+            }
         }
         else
         {

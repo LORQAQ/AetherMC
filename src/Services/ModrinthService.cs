@@ -332,6 +332,177 @@ public class ModrinthService
     }
 
     /// <summary>
+    /// Lists existing Minecraft world saves inside a version's gameDirectory/saves folder (sorted by most recently played).
+    /// </summary>
+    public static List<string> ListWorldSaves(string? gameDirectory)
+    {
+        var list = new List<string>();
+        if (string.IsNullOrWhiteSpace(gameDirectory)) return list;
+        var savesDir = Path.Combine(gameDirectory, "saves");
+        if (!Directory.Exists(savesDir)) return list;
+
+        try
+        {
+            var dirs = new DirectoryInfo(savesDir)
+                .EnumerateDirectories()
+                .Where(d => File.Exists(Path.Combine(d.FullName, "level.dat")))
+                .OrderByDescending(d => d.LastWriteTimeUtc)
+                .Select(d => d.Name)
+                .ToList();
+            list.AddRange(dirs);
+        }
+        catch { }
+        return list;
+    }
+
+    /// <summary>
+    /// Installs a Datapack (.zip) directly into a chosen Minecraft world save's saves/&lt;worldName&gt;/datapacks/ directory.
+    /// </summary>
+    public async Task<string> InstallDatapackAsync(
+        ModrinthProjectVersion version,
+        LocalVersionInfo targetVersion,
+        string targetWorldName,
+        bool enableChunked,
+        IProgress<DownloadProgressSnapshot>? progress = null,
+        CancellationToken ct = default)
+    {
+        var file = version.PrimaryFile ?? throw new InvalidOperationException("找不到可下载的数据包文件");
+        if (string.IsNullOrWhiteSpace(targetWorldName))
+            throw new InvalidOperationException("请先选择一个目标存档世界。");
+
+        var datapacksDir = Path.Combine(targetVersion.GameDirectory, "saves", targetWorldName, "datapacks");
+        Directory.CreateDirectory(datapacksDir);
+
+        var safeName = GameInstallerService.SanitizeFolderName(file.Filename);
+        var destPath = Path.Combine(datapacksDir, safeName);
+        await DownloadResourceToFileAsync(version, destPath, enableChunked, progress, ct);
+        return destPath;
+    }
+
+    /// <summary>
+    /// Downloads a Minecraft World / Map (.zip) and safely extracts the folder containing level.dat into
+    /// &lt;gameDirectory&gt;/saves/&lt;uniqueWorldName&gt;/. Protects against Zip-Slip &amp; never overwrites existing saves!
+    /// </summary>
+    public async Task<string> InstallWorldMapAsync(
+        ModrinthProjectVersion version,
+        LocalVersionInfo targetVersion,
+        string? customWorldName,
+        bool enableChunked,
+        IProgress<DownloadProgressSnapshot>? progress = null,
+        CancellationToken ct = default)
+    {
+        var file = version.PrimaryFile ?? throw new InvalidOperationException("找不到可下载的地图压缩包");
+        var cacheZip = Path.Combine(_storage.CacheDirectory, $"map_{Guid.NewGuid():N}_{GameInstallerService.SanitizeFolderName(file.Filename)}");
+
+        string baseName = !string.IsNullOrWhiteSpace(customWorldName)
+            ? GameInstallerService.SanitizeFolderName(customWorldName)
+            : GameInstallerService.SanitizeFolderName(Path.GetFileNameWithoutExtension(file.Filename));
+        if (string.IsNullOrWhiteSpace(baseName)) baseName = "Downloaded_World";
+
+        var savesRoot = Path.Combine(targetVersion.GameDirectory, "saves");
+        Directory.CreateDirectory(savesRoot);
+
+        // Pick a unique world folder name so we NEVER overwrite an existing player save!
+        string finalWorldName = baseName;
+        int suffix = 2;
+        while (Directory.Exists(Path.Combine(savesRoot, finalWorldName)))
+            finalWorldName = $"{baseName}_{suffix++}";
+        var finalWorldDir = Path.Combine(savesRoot, finalWorldName);
+
+        try
+        {
+            await DownloadResourceToFileAsync(version, cacheZip, enableChunked, progress, ct);
+
+            progress?.Report(new DownloadProgressSnapshot
+            {
+                TaskName = $"安装地图 {finalWorldName}",
+                CurrentStage = "正在解压地图存档到 saves 目录...",
+                Percent = 92
+            });
+
+            await Task.Run(() => ExtractWorldArchiveSafe(cacheZip, finalWorldDir, ct), ct);
+
+            progress?.Report(new DownloadProgressSnapshot
+            {
+                TaskName = $"安装地图 {finalWorldName}",
+                CurrentStage = $"地图「{finalWorldName}」已安装完成！",
+                Percent = 100
+            });
+            return finalWorldName;
+        }
+        catch
+        {
+            DownloadEngine.TryDeleteDirectoryQuietly(finalWorldDir);
+            throw;
+        }
+        finally
+        {
+            DownloadEngine.TryDeleteQuietly(cacheZip);
+            DownloadEngine.TryDeleteQuietly(cacheZip + ".aether.part");
+        }
+    }
+
+    public static void ExtractWorldArchiveSafe(string zipPath, string destinationWorldDir, CancellationToken ct = default)
+    {
+        using var archive = ZipFile.OpenRead(zipPath);
+
+        // Locate level.dat inside archive (handles flat root, single nested folder, or deeper nested map folder!)
+        var levelEntry = archive.Entries
+            .Where(e => !string.IsNullOrEmpty(e.Name) && e.Name.Equals("level.dat", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(e => e.FullName.Count(c => c is '/' or '\\'))
+            .FirstOrDefault();
+
+        string rootPrefix = "";
+        if (levelEntry != null)
+        {
+            var norm = levelEntry.FullName.Replace('\\', '/');
+            int slash = norm.LastIndexOf('/');
+            if (slash >= 0) rootPrefix = norm[..(slash + 1)];
+        }
+        else
+        {
+            // Fallback: if all entries share a single top-level directory, strip it cleanly
+            var topDirs = archive.Entries
+                .Select(e => e.FullName.Replace('\\', '/'))
+                .Where(p => !string.IsNullOrWhiteSpace(p) && !p.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase))
+                .Select(p => p.Contains('/') ? p[..(p.IndexOf('/') + 1)] : "")
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (topDirs.Count == 1 && !string.IsNullOrEmpty(topDirs[0]))
+                rootPrefix = topDirs[0];
+        }
+
+        Directory.CreateDirectory(destinationWorldDir);
+        var fullDestRoot = Path.GetFullPath(destinationWorldDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        int extractedFiles = 0;
+
+        foreach (var entry in archive.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            var norm = entry.FullName.Replace('\\', '/');
+            if (norm.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!string.IsNullOrEmpty(rootPrefix))
+            {
+                if (!norm.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                norm = norm[rootPrefix.Length..];
+            }
+            if (string.IsNullOrWhiteSpace(norm) || norm.EndsWith('/')) continue;
+
+            var relOs = norm.Replace('/', Path.DirectorySeparatorChar);
+            var outPath = Path.GetFullPath(Path.Combine(destinationWorldDir, relOs));
+            if (!outPath.StartsWith(fullDestRoot, StringComparison.OrdinalIgnoreCase))
+                continue; // Zip-Slip defense
+
+            Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+            entry.ExtractToFile(outPath, overwrite: true);
+            extractedFiles++;
+        }
+
+        if (extractedFiles == 0)
+            throw new InvalidDataException("地图压缩包内未找到有效的世界存档文件。");
+    }
+
+    /// <summary>
     /// Installs a list of user-selected Mods, Shaders, and Resource Packs directly alongside
     /// a newly installed Minecraft version, automatically resolving compatible versions,
     /// shader loader helpers (Iris/Oculus), and required dependencies!

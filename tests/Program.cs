@@ -1293,5 +1293,69 @@ await RunTest("PCL2-Style Chinese Search: 4 Categories + Pinyin + Live ZH->EN + 
     finally { try { Directory.Delete(tmp, true); } catch { } }
 });
 
+// 42. Datapacks & World Maps: China-direct search (Modrinth + CurseForge), nested level.dat extraction & Zip-Slip defense
+await RunTest("Datapacks & World Maps: Live China-direct search + level.dat safe extraction & save listing", async () =>
+{
+    Assert(CurseForgeService.GetClassIdForProjectType("datapack") == 6945, "CF datapack classId should be 6945");
+    Assert(CurseForgeService.GetClassIdForProjectType("world") == 17, "CF world classId should be 17");
+    Assert(ModChineseNameService.TranslateSearchQuery("空岛", "world") == "skyblock", "空岛 world -> skyblock");
+    Assert(ModChineseNameService.TranslateSearchQuery("单方块", "world") == "oneblock", "单方块 world -> oneblock");
+    Assert(ModChineseNameService.TranslateSearchQuery("跑酷", "world") == "parkour", "跑酷 world -> parkour");
+    Assert(ModChineseNameService.ResolveLocalSearchPlan("地形", "datapack").MatchedModrinthSlugs.Contains("terralith"), "地形 datapack -> terralith");
+
+    var tmp = Path.Combine(Path.GetTempPath(), $"dp_world_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tmp);
+    try
+    {
+        // 1. Live China-direct search for Datapacks (Modrinth + CurseForge) & Worlds (CurseForge)
+        var storage = new CryptoStorageService(Path.Combine(tmp, "data"));
+        var mirror = new MirrorService();
+        var dl = new DownloadEngine();
+        var vs = new VersionService();
+        var inst = new GameInstallerService(mirror, dl, vs, storage);
+        var mr = new ModrinthService(dl, inst, storage);
+        var cf = new CurseForgeService(dl, storage);
+
+        var mrDp = await mr.SearchAsync("地形", "datapack", null, null, "downloads", 0, 5);
+        Assert(mrDp.Hits.Count > 0 && mrDp.Hits[0].Slug == "terralith", "Modrinth datapack search '地形' should put Terralith first");
+
+        var cfDp = await cf.SearchAsync("", "datapack", null, null, "downloads", 0, 5);
+        Assert(cfDp.Hits.Count > 0, "CurseForge datapack search returned 0 hits");
+
+        var cfWorlds = await cf.SearchAsync("空岛", "world", null, null, "downloads", 0, 5);
+        Assert(cfWorlds.Hits.Count > 0, "CurseForge world search '空岛' returned 0 hits");
+
+        // 2. Test nested world zip extraction (Outer/MySkyMap/level.dat + Zip-Slip entry + __MACOSX ignored) & ListWorldSaves
+        var testZip = Path.Combine(tmp, "sky_map.zip");
+        using (var za = System.IO.Compression.ZipFile.Open(testZip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            void AddText(string entryPath, string text)
+            {
+                var e = za.CreateEntry(entryPath);
+                using var sw = new StreamWriter(e.Open(), Encoding.UTF8);
+                sw.Write(text);
+            }
+            AddText("OuterWrap/MySkyMap/level.dat", "FAKE_NBT_LEVEL");
+            AddText("OuterWrap/MySkyMap/region/r.0.0.mca", "REGION_DATA");
+            AddText("OuterWrap/MySkyMap/../../evil.txt", "ZIP_SLIP");
+            AddText("__MACOSX/OuterWrap/._level.dat", "MAC_JUNK");
+        }
+
+        var gameDir = Path.Combine(tmp, "game");
+        var destWorld = Path.Combine(gameDir, "saves", "SkyTestWorld");
+        ModrinthService.ExtractWorldArchiveSafe(testZip, destWorld);
+
+        Assert(File.Exists(Path.Combine(destWorld, "level.dat")), "Extracted world missing level.dat at root");
+        Assert(File.Exists(Path.Combine(destWorld, "region", "r.0.0.mca")), "Extracted world missing region file");
+        Assert(!File.Exists(Path.Combine(gameDir, "evil.txt")), "Zip-Slip defense failed!");
+
+        var worlds = ModrinthService.ListWorldSaves(gameDir);
+        Assert(worlds.Count == 1 && worlds[0] == "SkyTestWorld", $"ListWorldSaves mismatch: {string.Join(",", worlds)}");
+
+        Console.WriteLine($"       MR Datapack={mrDp.Hits[0].DisplayTitle} | CF Datapack={cfDp.Hits[0].Title} | CF World={cfWorlds.Hits[0].Title}");
+    }
+    finally { try { Directory.Delete(tmp, true); } catch { } }
+});
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

@@ -718,6 +718,8 @@
                                     <RadioButton x:Name="DlTabModpacks" GroupName="DlSubTab" Content="整合包" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnDlTabChanged"/>
                                     <RadioButton x:Name="DlTabResourcePacks" GroupName="DlSubTab" Content="资源包" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnDlTabChanged"/>
                                     <RadioButton x:Name="DlTabShaders" GroupName="DlSubTab" Content="光影" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnDlTabChanged"/>
+                                    <RadioButton x:Name="DlTabDatapacks" GroupName="DlSubTab" Content="数据包" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnDlTabChanged"/>
+                                    <RadioButton x:Name="DlTabWorlds" GroupName="DlSubTab" Content="地图" Style="{StaticResource UnderlineTabRadioButton}" Checked="OnDlTabChanged"/>
                                 </StackPanel>
 
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,6">
@@ -948,7 +950,7 @@
                                     </Grid.ColumnDefinitions>
                                     <Grid Grid.Column="0">
                                         <TextBox x:Name="TxtModrinthSearch" KeyDown="OnModrinthSearchKeyDown" TextChanged="OnModrinthSearchTextChanged"/>
-                                        <TextBlock Text="支持中英文搜索（如 机械动力、钠、暮色森林、农夫乐事、BSL）" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock Text="支持中英文与拼音搜索（如 机械动力、拔刀剑、BSL、地形、空岛、跑酷）" Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                             <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=TxtModrinthSearch}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                                         </TextBlock>
                                     </Grid>
@@ -970,10 +972,7 @@
 
                                 <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
                                     <Button Content="匹配当前版本" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnMatchCurrentVersionChipClick"/>
-                                    <Button Content="性能优化" Tag="钠" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnModrinthQuickTagClick"/>
-                                    <Button Content="机械动力" Tag="机械动力" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnModrinthQuickTagClick"/>
-                                    <Button Content="小地图" Tag="小地图" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnModrinthQuickTagClick"/>
-                                    <Button Content="光影" Tag="光影" Style="{StaticResource ChipButton}" Margin="0,0,6,0" Click="OnModrinthQuickTagClick"/>
+                                    <StackPanel x:Name="PanelResourceQuickChips" Orientation="Horizontal"/>
                                     <Button Content="重置" Style="{StaticResource ChipButton}" Click="OnResetModrinthFiltersClick"/>
                                 </StackPanel>
 

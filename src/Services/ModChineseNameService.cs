@@ -347,7 +347,24 @@ public static class ModChineseNameService
         ["create-perfect-world"] = "机械动力：完美世界",
         ["skyfactory-4"] = "天空工厂 4 (空岛)",
         ["stoneblock-3"] = "石头世界 3",
-        ["vault-hunters"] = "宝库猎人 (Vault Hunters)"
+        ["vault-hunters"] = "宝库猎人 (Vault Hunters)",
+
+        // ==================== Popular Datapacks ====================
+        ["dungeons-and-taverns"] = "地牢与酒馆 (数据包)",
+        ["structory"] = "Structory 遗迹结构",
+        ["structory-towers"] = "Structory 高塔遗迹",
+        ["blazeandcaves-advancements-pack"] = "烈焰人与洞穴 1000+ 进度包",
+        ["vanilla-refresh"] = "原版焕新体验包",
+        ["true-ending"] = "真实末影龙结局重制",
+        ["hopo-better-ruined-portals"] = "更好的废弃传送门",
+        ["hopo-better-underwater-ruins"] = "更好的海底废墟",
+        ["hopo-better-mineshaft"] = "更好的废弃矿井",
+        ["philips-ruins"] = "Philip 的世界遗迹",
+        ["amplified-nether"] = "放大化下界地形",
+        ["better-fortresses"] = "更好的下界要塞",
+        ["katters-structures"] = "Katter 结构扩展",
+        ["more-mob-heads"] = "更多生物头颅掉落",
+        ["timber-datapack"] = "原版一键砍树数据包"
     };
 
     // High-precision Chinese / Nickname / Pinyin-Initial -> (EnglishQuery, ExactModrinthSlugs)
@@ -714,6 +731,54 @@ public static class ModChineseNameService
                 return new ChineseSearchPlan("horror", ["fear-nightfall", "deceasedcraft", "cursed-walking"], true);
             if (trimmed.Contains("生存") || trimmed.Contains("硬核"))
                 return new ChineseSearchPlan("survival", ["rlcraft", "better-mc-fabric"], true);
+        }
+        else if (type == "datapack")
+        {
+            if (trimmed is "数据包" or "全部数据包")
+                return new ChineseSearchPlan(string.Empty, ["terralith", "dungeons-and-taverns", "tectonic", "incendium", "nullscape"], true);
+            if (trimmed.Contains("地形") || trimmed.Contains("世界生成"))
+                return new ChineseSearchPlan("terralith", ["terralith", "tectonic", "amplified-nether"], true);
+            if (trimmed.Contains("下界") || trimmed.Contains("地狱"))
+                return new ChineseSearchPlan("nether", ["incendium", "amplified-nether"], true);
+            if (trimmed.Contains("末地"))
+                return new ChineseSearchPlan("end", ["nullscape", "true-ending"], true);
+            if (trimmed.Contains("结构") || trimmed.Contains("地牢") || trimmed.Contains("遗迹") || trimmed.Contains("村庄"))
+                return new ChineseSearchPlan("dungeons", ["dungeons-and-taverns", "structory", "towns-and-towers"], true);
+            if (trimmed.Contains("进度") || trimmed.Contains("成就"))
+                return new ChineseSearchPlan("advancement", ["blazeandcaves-advancements-pack"], true);
+            if (trimmed.Contains("连锁") || trimmed.Contains("挖矿"))
+                return new ChineseSearchPlan("veinminer", ["veinminer"], true);
+            if (trimmed.Contains("砍树"))
+                return new ChineseSearchPlan("timber", ["timber-datapack", "fallingtree"], true);
+            if (trimmed.Contains("原版") || trimmed.Contains("增强"))
+                return new ChineseSearchPlan("vanilla", ["vanilla-refresh", "dungeons-and-taverns"], true);
+        }
+        else if (type == "world")
+        {
+            if (trimmed is "地图" or "存档" or "全部地图")
+                return new ChineseSearchPlan(string.Empty, [], true);
+            if (trimmed.Contains("单方块"))
+                return new ChineseSearchPlan("oneblock", [], true);
+            if (trimmed.Contains("空岛"))
+                return new ChineseSearchPlan("skyblock", [], true);
+            if (trimmed.Contains("跑酷"))
+                return new ChineseSearchPlan("parkour", [], true);
+            if (trimmed.Contains("解谜") || trimmed.Contains("解密"))
+                return new ChineseSearchPlan("puzzle", [], true);
+            if (trimmed.Contains("恐怖") || trimmed.Contains("惊悚") || trimmed.Contains("鬼屋"))
+                return new ChineseSearchPlan("horror", [], true);
+            if (trimmed.Contains("冒险") || trimmed.Contains("rpg", StringComparison.OrdinalIgnoreCase))
+                return new ChineseSearchPlan("adventure", [], true);
+            if (trimmed.Contains("城市") || trimmed.Contains("现代") || trimmed.Contains("建筑"))
+                return new ChineseSearchPlan("city", [], true);
+            if (trimmed.Contains("城堡") || trimmed.Contains("中世纪"))
+                return new ChineseSearchPlan("castle", [], true);
+            if (trimmed.Contains("小游戏") || trimmed.Contains("pvp", StringComparison.OrdinalIgnoreCase))
+                return new ChineseSearchPlan("minigame", [], true);
+            if (trimmed.Contains("逃脱") || trimmed.Contains("密室"))
+                return new ChineseSearchPlan("escape", [], true);
+            if (trimmed.Contains("生存"))
+                return new ChineseSearchPlan("survival", [], true);
         }
         else // mod
         {
