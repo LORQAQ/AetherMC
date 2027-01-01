@@ -2,17 +2,17 @@
   "version": "2.1.2",
   "tag": "v2.1.2",
   "publishedAt": "2027-01-01",
-  "downloadUrl": "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.bin",
+  "downloadUrl": "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2-r2/AetherMC.bin",
   "zipUrls": [
-    "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.zip",
-    "https://gcore.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.zip",
+    "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2-r2/AetherMC.zip",
+    "https://gcore.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2-r2/AetherMC.zip",
     "https://gh.catmak.name/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.zip",
     "https://v6.gh-proxy.org/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.zip"
   ],
   "zipSize": 1506755,
   "mirrorUrls": [
-    "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.bin",
-    "https://gcore.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.bin",
+    "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2-r2/AetherMC.bin",
+    "https://gcore.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2-r2/AetherMC.bin",
     "https://gh.catmak.name/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe",
     "https://v6.gh-proxy.org/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe",
     "https://ghproxy.vip/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe",
