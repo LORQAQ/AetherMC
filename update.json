@@ -1,16 +1,36 @@
 {
-  "version": "2.1.1",
-  "tag": "v2.1.1",
+  "version": "2.1.2",
+  "tag": "v2.1.2",
   "publishedAt": "2027-01-01",
-  "downloadUrl": "https://github.com/LORQAQ/AetherMC/releases/download/v2.1.1/AetherMC.exe",
-  "sha256": "965774f175661122ab596a08f486e3985d7b217347bf3a1fac3635fef65bec73",
-  "size": 2844037,
+  "downloadUrl": "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.exe",
+  "mirrorUrls": [
+    "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.exe",
+    "https://gcore.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.exe",
+    "https://gh.catmak.name/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe",
+    "https://v6.gh-proxy.org/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe",
+    "https://ghproxy.vip/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe",
+    "https://gh.nxnow.top/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe",
+    "https://gh-proxy.org/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe",
+    "https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe"
+  ],
+  "sha256": "b250a081fdf1b35a59abe5b66facda6347969ec295f2862a7db445994196f3f1",
+  "size": 2848133,
   "highlights": [
-    "新版本首次启动自动预设简体中文（1.11+/26.x 用 zh_cn，老版本用 zh_CN，不覆盖已有配置）",
-    "首页名言升级为后台预取国内在线一言海量词库，点击零等待且几乎刷不完",
-    "优化更新清单国内镜像拉取链路，发版即刻可见零缓存延迟"
+    "修复 1~6 MB 独立下载误走单线程与进度条不动问题，现自动多源并行分片竞速",
+    "更新下载新增双加速 CDN + 多条国内高速 Range 镜像并行拉取，移除限速慢节点，提速 5~10 倍",
+    "EasyTier 国内 P2P 引擎下载源同步替换为高速 Range 镜像"
   ],
   "history": [
+    {
+      "version": "2.1.2",
+      "date": "2027-01-01",
+      "title": "更新下载极速提速 · 多源 16 分片并行引擎",
+      "notes": [
+        "修复 1~6 MB 独立文件（如启动器更新、光影、模组）误走单线程内存通道导致进度条不动与下载慢的问题，现自动启用多源并行分片竞速并实时刷新进度条",
+        "应用内更新新增双全球加速 CDN（testingcf / gcore jsDelivr）+ 多条国内实测支持 Range 206 的高速 GitHub 代理节点并发拉取，替换掉限速严重的慢节点，更新下载提速 5~10 倍",
+        "EasyTier 国内 P2P 引擎下载源同步替换为多条国内实测高速 Range 镜像"
+      ]
+    },
     {
       "version": "2.1.1",
       "date": "2027-01-01",

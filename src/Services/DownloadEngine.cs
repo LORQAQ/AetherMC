@@ -12,8 +12,8 @@ namespace AetherMC.Services;
 
 public class DownloadEngine
 {
-    private const long InMemoryMaxBytes = 6 * 1024 * 1024;           // <= 6 MB: RAM stream + instant SHA1 + single atomic disk write
-    private const long SingleChunkThresholdBytes = 2 * 1024 * 1024;  // Standalone big file (Java / Modpack): >= 2 MB -> 16-segment raced chunks
+    private const long InMemoryMaxBytes = 6 * 1024 * 1024;           // <= 6 MB inside batch: RAM stream + instant SHA1 + single atomic disk write
+    private const long SingleChunkThresholdBytes = 1 * 1024 * 1024;  // Standalone file (Update / Mod / Shader / Java): >= 1 MB -> multi-mirror chunked racing + live progress!
     private const long BatchChunkThresholdBytes = 6 * 1024 * 1024;   // Inside batch: > 6 MB (zero dead zone!) -> 4-8 chunks with SemaphoreSlim(4)
     private const int SingleChunkSegments = 16;
     private const int BatchChunkSegments = 8;
@@ -376,10 +376,12 @@ public class DownloadEngine
         if (urls.Count == 0)
             throw new InvalidOperationException($"下载项 {item.DisplayName} 缺少有效 URL");
 
-        // FAST PATH (PCL2 style): Files <= 4 MB stream directly into RAM over HTTP/1.1,
-        // verify SHA1 in RAM, fire hedged backup ONLY if first-byte stalls (never killing active transfers!),
-        // and write atomically ONCE to disk!
-        if (item.ExpectedSize > 0 && item.ExpectedSize <= InMemoryMaxBytes)
+        // FAST PATH for batch small files (<= 6 MB) or tiny standalone files (< 1 MB):
+        // Standalone files >= 1 MB (like 2.7 MB launcher updates / shaders) go straight to multi-mirror chunked racing for live progress & multi-pipe speed!
+        bool useInMemoryFastPath = item.ExpectedSize > 0
+            && item.ExpectedSize <= InMemoryMaxBytes
+            && (isInsideBatch || !enableChunked || item.ExpectedSize < SingleChunkThresholdBytes);
+        if (useInMemoryFastPath)
         {
             if (!isInsideBatch)
             {
@@ -515,8 +517,9 @@ public class DownloadEngine
         for (int attempt = 0; attempt < 3; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            string primary = (attempt % 2 == 0) ? urls[0] : (urls.Count > 1 ? urls[1] : urls[0]);
-            string? backup = urls.Count > 1 ? ((attempt % 2 == 0) ? urls[1] : urls[0]) : null;
+            string primary = urls[(attempt * 2) % urls.Count];
+            string? backup = urls.Count > 1 ? urls[(attempt * 2 + 1) % urls.Count] : null;
+            if (string.Equals(backup, primary, StringComparison.OrdinalIgnoreCase)) backup = null;
 
             using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var primaryTask = FetchAndVerifyInMemoryAsync(primary, item, raceCts.Token);
@@ -713,7 +716,7 @@ public class DownloadEngine
         if (knownSize > 0 && knownSize < chunkThreshold)
             return false;
 
-        var probeCandidates = urls.Take(2).ToList();
+        var probeCandidates = urls.Take(4).ToList();
         using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var probeTasks = probeCandidates.Select(u => ProbeRangeRaceAsync(u, chunkThreshold, raceCts.Token)).ToList();
 
@@ -736,7 +739,12 @@ public class DownloadEngine
 
         long contentLength = winner.TotalLength;
         string primaryUrl = winner.WinningUrl;
-        string? backupUrl = urls.FirstOrDefault(u => !string.Equals(u, primaryUrl, StringComparison.OrdinalIgnoreCase));
+        var orderedMirrors = new List<string> { primaryUrl };
+        foreach (var u in urls)
+        {
+            if (!orderedMirrors.Contains(u, StringComparer.OrdinalIgnoreCase))
+                orderedMirrors.Add(u);
+        }
 
         try
         {
@@ -756,11 +764,11 @@ public class DownloadEngine
                 return true;
 
             long remaining = contentLength - firstLen;
-            int segCount = (int)Math.Clamp(remaining / (512 * 1024), 4, maxSegments);
+            int segCount = (int)Math.Clamp(remaining / (256 * 1024), 4, maxSegments);
             long segSize = remaining / segCount;
 
-            // When a system proxy is active, alternate segments across Proxy + Direct HTTP/1.1 clients
-            // to aggregate BOTH pipes (+30% speed boost on big files; falls back automatically if direct is blocked!)
+            // Stripe segments across top 3 mirrors when standalone multi-source racing is active (aggregates multiple CDN pipes!)
+            int stripeMirrorCount = maxSegments >= 8 ? Math.Min(3, orderedMirrors.Count) : 1;
             bool useDualPath = HttpClientFactory.HasActiveSystemProxy && maxSegments >= 8;
 
             using var segCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -776,22 +784,24 @@ public class DownloadEngine
                 {
                     Exception? segErr = null;
                     var attempts = new List<(string Url, HttpClient Client)>();
-                    var primaryClients = HttpClientFactory.GetOrderedClients(primaryUrl, bulk: true);
-                    var primaryClient = (useDualPath && !HttpClientFactory.IsChinaDomesticHost(primaryUrl) && segIdx % 3 == 2)
+                    var segPrimaryUrl = orderedMirrors[segIdx % stripeMirrorCount];
+                    var primaryClients = HttpClientFactory.GetOrderedClients(segPrimaryUrl, bulk: true);
+                    var primaryClient = (useDualPath && !HttpClientFactory.IsChinaDomesticHost(segPrimaryUrl) && segIdx % 3 == 2)
                         ? HttpClientFactory.DirectBulkDownloadClient
                         : primaryClients[0];
-                    attempts.Add((primaryUrl, primaryClient));
+                    attempts.Add((segPrimaryUrl, primaryClient));
                     foreach (var altClient in primaryClients)
                     {
                         if (!ReferenceEquals(altClient, primaryClient))
-                            attempts.Add((primaryUrl, altClient));
+                            attempts.Add((segPrimaryUrl, altClient));
                     }
-                    if (backupUrl != null)
+                    foreach (var altUrl in orderedMirrors)
                     {
-                        foreach (var bc in HttpClientFactory.GetOrderedClients(backupUrl, bulk: true))
-                            attempts.Add((backupUrl, bc));
+                        if (string.Equals(altUrl, segPrimaryUrl, StringComparison.OrdinalIgnoreCase)) continue;
+                        foreach (var bc in HttpClientFactory.GetOrderedClients(altUrl, bulk: true))
+                            attempts.Add((altUrl, bc));
                     }
-                    attempts.Add((primaryUrl, primaryClients[0]));
+                    attempts.Add((primaryUrl, HttpClientFactory.GetOrderedClients(primaryUrl, bulk: true)[0]));
 
                     for (int attemptIdx = 0; attemptIdx < attempts.Count; attemptIdx++)
                     {
@@ -823,8 +833,8 @@ public class DownloadEngine
                                     writeOffset += read;
                                     onBytesReceived?.Invoke(read);
 
-                                    // Kill 99.9% tail-stall segments dripping < 120 KB/s after 3.5s so backup mirror finishes in < 1s!
-                                    if (hasNextAttempt && segSw.Elapsed.TotalSeconds >= 3.5)
+                                    // Kill slow tail segments dripping < 120 KB/s after 2.5s so fast backup mirror finishes immediately!
+                                    if (hasNextAttempt && segSw.Elapsed.TotalSeconds >= 2.5)
                                     {
                                         double segRate = (writeOffset - start) / segSw.Elapsed.TotalSeconds;
                                         if (segRate < 120 * 1024)

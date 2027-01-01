@@ -1163,8 +1163,8 @@ await RunTest("UpdateService semver, PE+SHA256 verification, China mirrors & liv
 
     var manifestUrls = UpdateService.BuildUpdateManifestUrls();
     Assert(manifestUrls.Count >= 4 && manifestUrls[0].Contains("gh-proxy.org"), "Manifest URLs should prioritize domestic China mirrors");
-    var dlUrls = UpdateService.BuildChinaDownloadUrls("https://github.com/LORQAQ/AetherMC/releases/download/v2.1.0/AetherMC.exe");
-    Assert(dlUrls.Count >= 4 && dlUrls[0].StartsWith("https://hk.gh-proxy.org/"), "EXE download should prioritize domestic China mirrors");
+    var dlUrls = UpdateService.BuildChinaDownloadUrls("https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe");
+    Assert(dlUrls.Count >= 5 && dlUrls[0].StartsWith("https://gh.catmak.name/"), "EXE download should prioritize verified fast Range-capable China mirrors");
 
     // Verify PE header & SHA-256 integrity guard
     var tmp = Path.Combine(Path.GetTempPath(), $"upd_verify_{Guid.NewGuid():N}");

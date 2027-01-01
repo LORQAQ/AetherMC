@@ -316,13 +316,15 @@ public sealed class FriendMultiplayerService : IDisposable
 
         var zipName = $"easytier-windows-x86_64-{EasyTierVersion}.zip";
         var rawUrl = $"https://github.com/EasyTier/EasyTier/releases/download/{EasyTierVersion}/{zipName}";
-        // All domestic GitHub proxy mirrors verified HTTP 200 directly in China without VPN!
+        // Verified Range 206 fast China GitHub mirrors for multi-mirror parallel chunked downloads!
         var candidateUrls = new List<string>
         {
-            $"https://hk.gh-proxy.org/{rawUrl}",
+            $"https://gh.catmak.name/{rawUrl}",
+            $"https://v6.gh-proxy.org/{rawUrl}",
+            $"https://ghproxy.vip/{rawUrl}",
+            $"https://gh.nxnow.top/{rawUrl}",
             $"https://gh-proxy.org/{rawUrl}",
-            $"https://edgeone.gh-proxy.org/{rawUrl}",
-            $"https://wget.la/{rawUrl}",
+            $"https://ghfile.geekertao.top/{rawUrl}",
             rawUrl
         };
 

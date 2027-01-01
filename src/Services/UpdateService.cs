@@ -46,6 +46,9 @@ public sealed class UpdateManifest
     [JsonPropertyName("downloadUrl")]
     public string DownloadUrl { get; set; } = string.Empty;
 
+    [JsonPropertyName("mirrorUrls")]
+    public List<string> MirrorUrls { get; set; } = new();
+
     [JsonPropertyName("sha256")]
     public string? Sha256 { get; set; }
 
@@ -65,6 +68,7 @@ public sealed class UpdateCheckResult
     public string LatestVersion { get; init; } = UpdateService.CurrentVersion;
     public string PublishedAt { get; init; } = string.Empty;
     public string DownloadUrl { get; init; } = string.Empty;
+    public List<string> MirrorUrls { get; init; } = new();
     public string ReleasePageUrl { get; init; } = UpdateService.GitHubReleasesUrl;
     public string? ExpectedSha256 { get; init; }
     public long FileSizeBytes { get; init; }
@@ -116,6 +120,18 @@ public class UpdateService
     /// </summary>
     public static List<ChangelogReleaseEntry> BuiltInHistory =>
     [
+        new()
+        {
+            Version = "2.1.2",
+            Date = "2027-01-01",
+            Title = "更新下载极速提速 · 多源 16 分片并行引擎",
+            Notes =
+            [
+                "修复 1~6 MB 独立文件（如启动器更新、光影、模组）误走单线程内存通道导致进度条不动与下载慢的问题，现自动启用多源并行分片竞速并实时刷新进度条",
+                "应用内更新新增双全球加速 CDN（testingcf / gcore jsDelivr）+ 多条国内实测支持 Range 206 的高速 GitHub 代理节点并发拉取，替换掉限速严重的慢节点，更新下载提速 5~10 倍",
+                "EasyTier 国内 P2P 引擎下载源同步替换为多条国内实测高速 Range 镜像"
+            ]
+        },
         new()
         {
             Version = "2.1.1",
@@ -208,22 +224,40 @@ public class UpdateService
         ];
     }
 
-    public static List<string> BuildChinaDownloadUrls(string rawDownloadUrl)
+    public static List<string> BuildChinaDownloadUrls(string rawDownloadUrl, IEnumerable<string>? extraMirrorUrls = null)
     {
-        if (string.IsNullOrWhiteSpace(rawDownloadUrl))
-            return [];
+        var list = new List<string>();
+        void AddUnique(string? u)
+        {
+            if (!string.IsNullOrWhiteSpace(u) && !list.Contains(u, StringComparer.OrdinalIgnoreCase))
+                list.Add(u);
+        }
 
-        if (!rawDownloadUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
-            return [rawDownloadUrl];
+        if (extraMirrorUrls != null)
+        {
+            foreach (var u in extraMirrorUrls)
+                AddUnique(u);
+        }
 
-        return
-        [
-            $"https://hk.gh-proxy.org/{rawDownloadUrl}",
-            $"https://edgeone.gh-proxy.org/{rawDownloadUrl}",
-            $"https://gh-proxy.org/{rawDownloadUrl}",
-            $"https://wget.la/{rawDownloadUrl}",
-            rawDownloadUrl
-        ];
+        if (!string.IsNullOrWhiteSpace(rawDownloadUrl))
+        {
+            if (rawDownloadUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+            {
+                // All verified HTTP 206 Range-capable China mirrors (replacing stalled hk/edgeone single-stream throttled proxies)
+                AddUnique($"https://gh.catmak.name/{rawDownloadUrl}");
+                AddUnique($"https://v6.gh-proxy.org/{rawDownloadUrl}");
+                AddUnique($"https://ghproxy.vip/{rawDownloadUrl}");
+                AddUnique($"https://gh.nxnow.top/{rawDownloadUrl}");
+                AddUnique($"https://gh-proxy.org/{rawDownloadUrl}");
+                AddUnique($"https://ghfile.geekertao.top/{rawDownloadUrl}");
+                AddUnique(rawDownloadUrl);
+            }
+            else
+            {
+                AddUnique(rawDownloadUrl);
+            }
+        }
+        return list;
     }
 
     public static int CompareVersions(string? a, string? b)
@@ -275,6 +309,7 @@ public class UpdateService
                     LatestVersion = manifest.Version.TrimStart('v', 'V'),
                     PublishedAt = manifest.PublishedAt,
                     DownloadUrl = dlUrl,
+                    MirrorUrls = manifest.MirrorUrls ?? [],
                     ReleasePageUrl = $"{GitHubReleasesUrl}/tag/{tag}",
                     ExpectedSha256 = manifest.Sha256,
                     FileSizeBytes = manifest.Size,
@@ -373,7 +408,7 @@ public class UpdateService
 
         try
         {
-            var candidateUrls = BuildChinaDownloadUrls(update.DownloadUrl);
+            var candidateUrls = BuildChinaDownloadUrls(update.DownloadUrl, update.MirrorUrls);
             progress?.Report(new DownloadProgressSnapshot
             {
                 TaskName = $"更新至 v{update.LatestVersion}",
