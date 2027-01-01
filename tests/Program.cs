@@ -798,16 +798,17 @@ await RunTest("Live E2E: EasyTier Domestic P2P Host <-> Guest real tunnel & RTT"
             try
             {
                 using var cli = new System.Net.Sockets.TcpClient { NoDelay = true };
-                await cli.ConnectAsync("127.0.0.1", guestSess.LocalBridgePort);
+                using var connCts = new CancellationTokenSource(2500);
+                await cli.ConnectAsync("127.0.0.1", guestSess.LocalBridgePort, connCts.Token);
                 await using var ns = cli.GetStream();
-                ns.ReadTimeout = 2500;
                 var msg = Encoding.UTF8.GetBytes("CN_P2P_RTT");
                 var buf = new byte[64];
                 for (int k = 0; k < 5; k++)
                 {
+                    using var ioCts = new CancellationTokenSource(2500);
                     var sw = System.Diagnostics.Stopwatch.StartNew();
-                    await ns.WriteAsync(msg);
-                    int got = await ns.ReadAsync(buf);
+                    await ns.WriteAsync(msg, ioCts.Token);
+                    int got = await ns.ReadAsync(buf, ioCts.Token);
                     sw.Stop();
                     if (got == msg.Length && Encoding.UTF8.GetString(buf, 0, got) == "CN_P2P_RTT")
                         rtts.Add(sw.ElapsedMilliseconds);
@@ -1199,6 +1200,42 @@ await RunTest("UpdateService semver, PE+SHA256 verification, China mirrors & liv
     var liveRes = await upd.CheckForUpdatesAsync(forceDirectOnly: true);
     Assert(!string.IsNullOrWhiteSpace(liveRes.LatestVersion) && liveRes.History.Count >= 4, "Live China-direct update check failed");
     Console.WriteLine($"       Live Update Check OK (Current=v{liveRes.CurrentVersion}, Remote=v{liveRes.LatestVersion}, Source={liveRes.SourceTag}, History={liveRes.History.Count})");
+});
+
+// 40. GameLauncherService default Simplified Chinese options.txt seeding (modern zh_cn + legacy zh_CN + never overwrite)
+await RunTest("GameLauncherService default zh_cn/zh_CN language option (preserves existing options.txt)", () =>
+{
+    Assert(GameLauncherService.GetDefaultChineseLanguageCode("1.21.1") == "zh_cn", "1.21.1 should use zh_cn");
+    Assert(GameLauncherService.GetDefaultChineseLanguageCode("26.4.1") == "zh_cn", "26.4.1 should use zh_cn");
+    Assert(GameLauncherService.GetDefaultChineseLanguageCode("1.11") == "zh_cn", "1.11 should use zh_cn");
+    Assert(GameLauncherService.GetDefaultChineseLanguageCode("1.10.2") == "zh_CN", "1.10.2 should use zh_CN");
+    Assert(GameLauncherService.GetDefaultChineseLanguageCode("1.8.9") == "zh_CN", "1.8.9 should use zh_CN");
+    Assert(GameLauncherService.GetDefaultChineseLanguageCode("1.7.10") == "zh_CN", "1.7.10 should use zh_CN");
+
+    var tmp = Path.Combine(Path.GetTempPath(), $"mc_lang_{Guid.NewGuid():N}");
+    try
+    {
+        var dModern = Path.Combine(tmp, "v121");
+        GameLauncherService.EnsureDefaultChineseLanguageOption(dModern, "1.21.1");
+        var txtModern = File.ReadAllText(Path.Combine(dModern, "options.txt"));
+        Assert(txtModern.Contains("lang:zh_cn"), $"Expected lang:zh_cn, got: {txtModern}");
+
+        var dLegacy = Path.Combine(tmp, "v189");
+        GameLauncherService.EnsureDefaultChineseLanguageOption(dLegacy, "1.8.9");
+        var txtLegacy = File.ReadAllText(Path.Combine(dLegacy, "options.txt"));
+        Assert(txtLegacy.Contains("lang:zh_CN"), $"Expected lang:zh_CN, got: {txtLegacy}");
+
+        // Existing user options.txt must NEVER be overwritten!
+        var dExisting = Path.Combine(tmp, "vExisting");
+        Directory.CreateDirectory(dExisting);
+        var existingOpt = Path.Combine(dExisting, "options.txt");
+        File.WriteAllText(existingOpt, "lang:en_us\nfov:90.0\n");
+        GameLauncherService.EnsureDefaultChineseLanguageOption(dExisting, "1.21.1");
+        var kept = File.ReadAllText(existingOpt);
+        Assert(kept == "lang:en_us\nfov:90.0\n", $"Existing options.txt was unexpectedly modified: {kept}");
+    }
+    finally { try { Directory.Delete(tmp, true); } catch { } }
+    return Task.CompletedTask;
 });
 
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");

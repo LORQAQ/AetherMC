@@ -201,6 +201,7 @@ public partial class MainWindow : Window
         RefreshServersListUi();
         UpdateQuickPlayBadge();
         ShowHomeQuote(DailyQuoteService.GetNextLocalQuote(), animate: false);
+        DailyQuoteService.PrefetchOnlineQuotesInBackground();
         RebuildQuickAddonPresetChips();
         UpdateQueueUiIndicators();
         UpdateMemoryTelemetry();
@@ -823,9 +824,15 @@ public partial class MainWindow : Window
         {
             _homeQuoteSwitchCount++;
             DailyQuote? next = null;
-            // Every 3rd click gently sprinkles a fresh online Hitokoto quote (non-blocking 3.2s cap, instant local fallback)
-            if (_homeQuoteSwitchCount % 3 == 0)
-                next = await DailyQuoteService.TryFetchOnlineHitokotoAsync();
+            // Every 4th click sprinkles a curated Minecraft/End Poem quote; all other clicks prefer unlimited online Hitokoto quotes (instant via background prefetch!)
+            if (_homeQuoteSwitchCount % 4 != 0)
+            {
+                if (!DailyQuoteService.TryDequeuePrefetchedOnlineQuote(out next))
+                {
+                    next = await DailyQuoteService.TryFetchOnlineHitokotoAsync();
+                    DailyQuoteService.PrefetchOnlineQuotesInBackground();
+                }
+            }
             next ??= DailyQuoteService.GetNextLocalQuote();
             ShowHomeQuote(next, animate: true);
         }

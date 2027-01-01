@@ -87,6 +87,7 @@ public class UpdateService
     public const string GitHubReleasesUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases";
 
     private const string RawManifestUrl = $"https://raw.githubusercontent.com/{RepoOwner}/{RepoName}/main/update.json";
+    private const string ReleaseLatestManifestUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/latest/download/update.json";
     private const string GitHubLatestApiUrl = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases/latest";
 
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -115,6 +116,18 @@ public class UpdateService
     /// </summary>
     public static List<ChangelogReleaseEntry> BuiltInHistory =>
     [
+        new()
+        {
+            Version = "2.1.1",
+            Date = "2027-01-01",
+            Title = "新版本自动默认简体中文 · 无限在线名言预取 · 零缓存延迟更新",
+            Notes =
+            [
+                "新安装的游戏版本首次启动时自动预设简体中文语言（1.11+/26.x 自动写入 zh_cn，1.10.2 及更老版本自动写入 zh_CN），已有 options.txt 的版本绝不覆盖玩家配置",
+                "首页名言胶囊升级为后台预取 + 优先拉取国内在线一言海量词库（搭配精选方块彩蛋），点击零等待且几乎刷不完",
+                "优化更新清单拉取链路：优先通过国内镜像直拉 Release 最新清单并带分钟级防缓存参数，发版即刻可见零延迟"
+            ]
+        },
         new()
         {
             Version = "2.1.0",
@@ -180,14 +193,20 @@ public class UpdateService
         }
     ];
 
-    public static List<string> BuildUpdateManifestUrls() =>
-    [
-        $"https://edgeone.gh-proxy.org/{RawManifestUrl}",
-        $"https://gh-proxy.org/{RawManifestUrl}",
-        $"https://hk.gh-proxy.org/{RawManifestUrl}",
-        $"https://wget.la/{RawManifestUrl}",
-        $"https://gcore.jsdelivr.net/gh/{RepoOwner}/{RepoName}@main/update.json"
-    ];
+    public static List<string> BuildUpdateManifestUrls()
+    {
+        long minuteBucket = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
+        return
+        [
+            $"https://edgeone.gh-proxy.org/{ReleaseLatestManifestUrl}",
+            $"https://gh-proxy.org/{ReleaseLatestManifestUrl}",
+            $"https://hk.gh-proxy.org/{ReleaseLatestManifestUrl}",
+            $"https://gh-proxy.org/{RawManifestUrl}?t={minuteBucket}",
+            $"https://edgeone.gh-proxy.org/{RawManifestUrl}?t={minuteBucket}",
+            $"https://wget.la/{RawManifestUrl}",
+            $"https://gcore.jsdelivr.net/gh/{RepoOwner}/{RepoName}@main/update.json"
+        ];
+    }
 
     public static List<string> BuildChinaDownloadUrls(string rawDownloadUrl)
     {

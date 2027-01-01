@@ -138,6 +138,7 @@ public class GameLauncherService
         var nativesDir = Path.Combine(versionInfo.VersionDirectory, $"{versionInfo.Id}-natives");
         Directory.CreateDirectory(nativesDir);
         Directory.CreateDirectory(versionInfo.GameDirectory);
+        EnsureDefaultChineseLanguageOption(versionInfo.GameDirectory, versionInfo.MinecraftVersion);
 
         var classpathEntries = new List<string>();
         var seenCp = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -625,6 +626,41 @@ public class GameLauncherService
             return true;
         var m = System.Text.RegularExpressions.Regex.Match(mcVersion, @"^1\.(\d+)");
         return m.Success && int.TryParse(m.Groups[1].Value, out int minor) && minor >= 20;
+    }
+
+    /// <summary>
+    /// Returns the proper Minecraft Simplified Chinese language code for a given MC version:
+    /// "zh_cn" for 1.11+ & year-based 26.x+, "zh_CN" for legacy 1.10.2 and older.
+    /// </summary>
+    public static string GetDefaultChineseLanguageCode(string? mcVersion)
+    {
+        if (string.IsNullOrWhiteSpace(mcVersion)) return "zh_cn";
+        var v = mcVersion.Trim();
+        var m = System.Text.RegularExpressions.Regex.Match(v, @"^1\.(\d+)");
+        if (m.Success && int.TryParse(m.Groups[1].Value, out int minor) && minor <= 10)
+            return "zh_CN";
+        return "zh_cn";
+    }
+
+    /// <summary>
+    /// On first launch of a new game directory (when options.txt does not exist yet or is empty),
+    /// pre-populates Simplified Chinese language so players enter the game directly in Chinese.
+    /// Never overwrites an existing options.txt configured by the player.
+    /// </summary>
+    public static void EnsureDefaultChineseLanguageOption(string gameDirectory, string? mcVersion)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(gameDirectory)) return;
+            Directory.CreateDirectory(gameDirectory);
+            var optionsPath = Path.Combine(gameDirectory, "options.txt");
+            if (File.Exists(optionsPath) && new FileInfo(optionsPath).Length > 0)
+                return;
+
+            var langCode = GetDefaultChineseLanguageCode(mcVersion);
+            File.WriteAllText(optionsPath, $"lang:{langCode}\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        }
+        catch { }
     }
 
     public static string BuildStandaloneBatchScript(string javaExePath, string gameDir, IReadOnlyList<string> args)

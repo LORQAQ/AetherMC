@@ -63,7 +63,10 @@ public static class DailyQuoteService
 
     private static readonly object LockObj = new();
     private static readonly Queue<int> ShuffleBag = new();
+    private static readonly Queue<DailyQuote> PrefetchedOnlineQuotes = new();
+    private static readonly HashSet<string> RecentOnlineTexts = new(StringComparer.Ordinal);
     private static int _lastIndex = -1;
+    private static int _isPrefetching = 0;
 
     public static int BuiltInCount => BuiltInQuotes.Length;
 
@@ -92,6 +95,65 @@ public static class DailyQuoteService
             _lastIndex = ShuffleBag.Dequeue();
             return BuiltInQuotes[_lastIndex];
         }
+    }
+
+    /// <summary>
+    /// Silently prefetches up to 3 fresh Chinese Hitokoto quotes in background so clicking "next quote"
+    /// feels instant while drawing from tens of thousands of online literary/philosophical quotes.
+    /// </summary>
+    public static void PrefetchOnlineQuotesInBackground()
+    {
+        if (Interlocked.CompareExchange(ref _isPrefetching, 1, 0) != 0)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    int buffered;
+                    lock (LockObj) buffered = PrefetchedOnlineQuotes.Count;
+                    if (buffered >= 4) break;
+
+                    var q = await TryFetchOnlineHitokotoAsync();
+                    if (q != null)
+                    {
+                        lock (LockObj)
+                        {
+                            if (RecentOnlineTexts.Add(q.Text))
+                            {
+                                if (RecentOnlineTexts.Count > 120)
+                                    RecentOnlineTexts.Clear();
+                                PrefetchedOnlineQuotes.Enqueue(q);
+                            }
+                        }
+                    }
+                    await Task.Delay(250);
+                }
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _isPrefetching, 0);
+            }
+        });
+    }
+
+    public static bool TryDequeuePrefetchedOnlineQuote(out DailyQuote? quote)
+    {
+        lock (LockObj)
+        {
+            if (PrefetchedOnlineQuotes.Count > 0)
+            {
+                quote = PrefetchedOnlineQuotes.Dequeue();
+                if (PrefetchedOnlineQuotes.Count <= 1)
+                    PrefetchOnlineQuotesInBackground();
+                return true;
+            }
+        }
+        quote = null;
+        return false;
     }
 
     public static async Task<DailyQuote?> TryFetchOnlineHitokotoAsync(CancellationToken ct = default)
