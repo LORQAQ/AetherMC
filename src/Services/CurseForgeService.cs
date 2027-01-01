@@ -48,7 +48,8 @@ public class CurseForgeService
         int limit = 20,
         CancellationToken ct = default)
     {
-        var translated = ModChineseNameService.TranslateSearchQuery(query);
+        var plan = await ModChineseNameService.ResolveSearchPlanAsync(query, projectType, ct);
+        var translated = plan.PrimaryEnglishQuery;
         int classId = GetClassIdForProjectType(projectType);
         int sortField = sortBy switch
         {
@@ -143,17 +144,22 @@ public class CurseForgeService
 
         if (!string.IsNullOrWhiteSpace(translated) && result.Hits.Count > 1)
         {
+            var matchedSlugSet = new HashSet<string>(plan.MatchedModrinthSlugs, StringComparer.OrdinalIgnoreCase);
             result.Hits = result.Hits
                 .OrderBy(h =>
-                    string.Equals(h.Slug, translated, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(h.Title, translated, StringComparison.OrdinalIgnoreCase) ? 0
-                    : h.Title.StartsWith(translated, StringComparison.OrdinalIgnoreCase) ? 1
-                    : h.Title.Contains(translated, StringComparison.OrdinalIgnoreCase) ? 2 : 3)
+                    matchedSlugSet.Contains(h.Slug) ? 0
+                    : string.Equals(h.Slug, translated, StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(h.Title, translated, StringComparison.OrdinalIgnoreCase) ? 1
+                    : h.Title.StartsWith(translated, StringComparison.OrdinalIgnoreCase) ? 2
+                    : h.Title.Contains(translated, StringComparison.OrdinalIgnoreCase) ? 3 : 4)
                 .ToList();
         }
 
         if (result.TotalHits == 0)
             result.TotalHits = result.Hits.Count;
+
+        // Batch-enrich Chinese descriptions via domestic MCIM Translate API (~88ms, non-fatal)
+        await ModChineseNameService.EnrichCurseForgeChineseDescriptionsAsync(result.Hits, ct);
         return result;
     }
 

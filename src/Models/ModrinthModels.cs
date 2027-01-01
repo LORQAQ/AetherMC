@@ -24,6 +24,7 @@ public class ModrinthProjectHit : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private ImageSource? _loadedIcon;
+    private string? _onlineChineseDescription;
 
     [JsonIgnore]
     public ImageSource? LoadedIcon
@@ -35,6 +36,21 @@ public class ModrinthProjectHit : INotifyPropertyChanged
             {
                 _loadedIcon = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LoadedIcon)));
+            }
+        }
+    }
+
+    [JsonIgnore]
+    public string? OnlineChineseDescription
+    {
+        get => _onlineChineseDescription;
+        set
+        {
+            if (!string.Equals(_onlineChineseDescription, value, StringComparison.Ordinal))
+            {
+                _onlineChineseDescription = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OnlineChineseDescription)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayDescription)));
             }
         }
     }
@@ -74,7 +90,8 @@ public class ModrinthProjectHit : INotifyPropertyChanged
 
     [JsonIgnore]
     public string DisplayDescription =>
-        AetherMC.Services.ModChineseNameService.GetChineseDescription(Slug, Title) ?? Description;
+        AetherMC.Services.ModChineseNameService.GetChineseDescription(Slug, Title)
+        ?? (!string.IsNullOrWhiteSpace(OnlineChineseDescription) ? OnlineChineseDescription : Description);
 
     [JsonIgnore]
     public string? SafeIconUrl => string.IsNullOrWhiteSpace(IconUrl) ? null : IconUrl;

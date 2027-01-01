@@ -282,6 +282,8 @@ public static class HttpClientFactory
         "skin.mualliance.ltd",
         "info.qtet.cn",
         "v1.hitokoto.cn",
+        "dict.youdao.com",
+        "fanyi.baidu.com",
         "gh-proxy.org",
         "gh.catmak.name",
         "ghproxy.vip",

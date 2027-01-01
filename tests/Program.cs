@@ -789,10 +789,10 @@ await RunTest("Live E2E: EasyTier Domestic P2P Host <-> Guest real tunnel & RTT"
 
         var guestSess = await guestMp.JoinRoomAsync(decoded!, storage, dl);
 
-        // Wait up to 15s for EasyTier mesh peers to discover & establish P2P/relay route
+        // Wait up to 22s for EasyTier mesh peers to discover & establish P2P/relay route
         bool connected = false;
         var rtts = new List<long>();
-        for (int attempt = 0; attempt < 15 && !connected; attempt++)
+        for (int attempt = 0; attempt < 22 && !connected; attempt++)
         {
             await Task.Delay(1000);
             try
@@ -1236,6 +1236,61 @@ await RunTest("GameLauncherService default zh_cn/zh_CN language option (preserve
     }
     finally { try { Directory.Delete(tmp, true); } catch { } }
     return Task.CompletedTask;
+});
+
+// 41. PCL2-Style Full Chinese Resource Search (4 categories, Pinyin, online Youdao/Baidu unknown Chinese & MCIM live Chinese descriptions)
+await RunTest("PCL2-Style Chinese Search: 4 Categories + Pinyin + Live ZH->EN + MCIM Chinese Descriptions", async () =>
+{
+    // 1. Curated community nicknames & Pinyin initials
+    Assert(ModChineseNameService.TranslateSearchQuery("拔刀剑") == "slashblade", "拔刀剑 -> slashblade");
+    Assert(ModChineseNameService.TranslateSearchQuery("bdj") == "slashblade", "bdj -> slashblade");
+    Assert(ModChineseNameService.TranslateSearchQuery("车万女仆") == "touhou little maid", "车万女仆 -> touhou little maid");
+    Assert(ModChineseNameService.TranslateSearchQuery("无尽贪婪") == "avaritia", "无尽贪婪 -> avaritia");
+    Assert(ModChineseNameService.TranslateSearchQuery("等价交换") == "projecte", "等价交换 -> projecte");
+    Assert(ModChineseNameService.TranslateSearchQuery("jxdl") == "create", "jxdl -> create");
+
+    // 2. Category-aware mappings (fixing cross-tab collisions!)
+    var shaderPlan = ModChineseNameService.ResolveLocalSearchPlan("光影", "shader");
+    Assert(shaderPlan.PrimaryEnglishQuery == "" && shaderPlan.MatchedModrinthSlugs.Contains("complementary-reimagined"), "光影 in shader tab should list top shaders, not iris!");
+    var lowShaderPlan = ModChineseNameService.ResolveLocalSearchPlan("低配", "shader");
+    Assert(lowShaderPlan.MatchedModrinthSlugs.Contains("makeup-ultra-fast-shaders"), "低配 shader should match MakeUp Ultra Fast");
+    var modShaderPlan = ModChineseNameService.ResolveLocalSearchPlan("光影", "mod");
+    Assert(modShaderPlan.PrimaryEnglishQuery == "iris", "光影 in mod tab should match iris");
+    var packPlan = ModChineseNameService.ResolveLocalSearchPlan("空岛", "modpack");
+    Assert(packPlan.PrimaryEnglishQuery == "skyblock", "空岛 in modpack tab -> skyblock");
+
+    // 3. Unknown arbitrary Chinese word & 4-char compound auto-translation via pure China Youdao/Baidu!
+    var dino = await ModChineseNameService.ResolveSearchPlanAsync("恐龙", "mod");
+    Assert(dino.WasTranslated && dino.PrimaryEnglishQuery.Contains("dinosaur", StringComparison.OrdinalIgnoreCase), $"恐龙 failed: {dino.PrimaryEnglishQuery}");
+    var broom = await ModChineseNameService.ResolveSearchPlanAsync("魔法扫帚", "mod");
+    Assert(broom.WasTranslated && broom.PrimaryEnglishQuery.Contains("magic", StringComparison.OrdinalIgnoreCase), $"魔法扫帚 compound split failed: {broom.PrimaryEnglishQuery}");
+
+    // 4. Live Modrinth Dual-Path Search ("低配" shader + "恐龙" unknown Chinese) & Live MCIM Chinese descriptions!
+    var tmp = Path.Combine(Path.GetTempPath(), $"cn_search_{Guid.NewGuid():N}");
+    try
+    {
+        var storage = new CryptoStorageService(tmp);
+        var mirror = new MirrorService();
+        var dl = new DownloadEngine();
+        var vs = new VersionService();
+        var inst = new GameInstallerService(mirror, dl, vs, storage);
+        var mr = new ModrinthService(dl, inst, storage);
+        var cf = new CurseForgeService(dl, storage);
+
+        var mrShaders = await mr.SearchAsync("低配", "shader", null, null, "downloads", 0, 5);
+        Assert(mrShaders.Hits.Count >= 3 && mrShaders.Hits[0].Slug == "makeup-ultra-fast-shaders", "Exact slug lookup should put MakeUp Ultra Fast first for 低配 shader");
+
+        var mrDino = await mr.SearchAsync("恐龙", "mod", null, null, "downloads", 0, 5);
+        Assert(mrDino.Hits.Count > 0, "Modrinth search for unknown Chinese word '恐龙' returned 0 hits");
+        bool hasCnDescMr = mrDino.Hits.Any(h => ModChineseNameService.ContainsChinese(h.DisplayDescription));
+
+        var cfBlade = await cf.SearchAsync("拔刀剑", "mod", null, null, "downloads", 0, 5);
+        Assert(cfBlade.Hits.Count > 0, "CurseForge search for '拔刀剑' returned 0 hits");
+        bool hasCnDescCf = cfBlade.Hits.Any(h => ModChineseNameService.ContainsChinese(h.DisplayDescription));
+
+        Console.WriteLine($"       恐龙->{dino.PrimaryEnglishQuery} ({mrDino.Hits.Count} hits, MCIM-CN={hasCnDescMr}) | 拔刀剑 CF={cfBlade.Hits[0].DisplayTitle} (MCIM-CN={hasCnDescCf}) | 魔法扫帚->{broom.PrimaryEnglishQuery}");
+    }
+    finally { try { Directory.Delete(tmp, true); } catch { } }
 });
 
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");

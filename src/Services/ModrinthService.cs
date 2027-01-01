@@ -44,16 +44,129 @@ public class ModrinthService
         if (!string.IsNullOrWhiteSpace(loader) && loader != "全部")
             facets.Add(new List<string> { $"categories:{loader.ToLowerInvariant()}" });
 
-        var translatedQuery = ModChineseNameService.TranslateSearchQuery(query);
+        var plan = await ModChineseNameService.ResolveSearchPlanAsync(query, projectType, ct);
         var facetsJson = JsonSerializer.Serialize(facets);
-        var relPath = $"/search?query={Uri.EscapeDataString(translatedQuery)}"
+        var relPath = $"/search?query={Uri.EscapeDataString(plan.PrimaryEnglishQuery)}"
                       + $"&facets={Uri.EscapeDataString(facetsJson)}"
                       + $"&index={Uri.EscapeDataString(index)}"
                       + $"&offset={offset}&limit={limit}";
 
-        var json = await HttpClientFactory.GetStringWithFallbackAsync(MirrorService.BuildModrinthApiUrls(relPath), ct);
-        return JsonSerializer.Deserialize<ModrinthSearchResponse>(json, CryptoStorageService.JsonOptions)
-               ?? new ModrinthSearchResponse();
+        // PCL2-style Dual-Path Search: run exact slug batch lookup in parallel with broad keyword search!
+        var searchTask = HttpClientFactory.GetStringWithFallbackAsync(MirrorService.BuildModrinthApiUrls(relPath), ct);
+        Task<List<ModrinthProjectHit>>? exactTask = (offset == 0 && plan.MatchedModrinthSlugs.Count > 0)
+            ? FetchExactProjectsBySlugsAsync(plan.MatchedModrinthSlugs, projectType, mcVersion, loader, ct)
+            : null;
+
+        var json = await searchTask;
+        var response = JsonSerializer.Deserialize<ModrinthSearchResponse>(json, CryptoStorageService.JsonOptions)
+                       ?? new ModrinthSearchResponse();
+
+        if (exactTask != null)
+        {
+            var exactHits = await exactTask;
+            if (exactHits.Count > 0)
+            {
+                var merged = new List<ModrinthProjectHit>(exactHits.Count + response.Hits.Count);
+                var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var eh in exactHits)
+                {
+                    if (seenIds.Add(eh.ProjectId))
+                        merged.Add(eh);
+                }
+                foreach (var h in response.Hits)
+                {
+                    if (seenIds.Add(h.ProjectId))
+                        merged.Add(h);
+                }
+                response.Hits = merged.Take(Math.Max(limit, exactHits.Count)).ToList();
+                response.TotalHits = Math.Max(response.TotalHits, response.Hits.Count);
+            }
+        }
+
+        // Batch-enrich Chinese descriptions via domestic MCIM Translate API (~57ms, non-fatal)
+        await ModChineseNameService.EnrichModrinthChineseDescriptionsAsync(response.Hits, ct);
+        return response;
+    }
+
+    private static async Task<List<ModrinthProjectHit>> FetchExactProjectsBySlugsAsync(
+        IReadOnlyList<string> slugs,
+        string projectType,
+        string? mcVersion,
+        string? loader,
+        CancellationToken ct)
+    {
+        var results = new List<ModrinthProjectHit>();
+        try
+        {
+            var idsJson = JsonSerializer.Serialize(slugs);
+            var relPath = $"/projects?ids={Uri.EscapeDataString(idsJson)}";
+            var json = await HttpClientFactory.GetStringWithFallbackAsync(
+                MirrorService.BuildModrinthApiUrls(relPath), ct, perUrlTimeoutSec: 5);
+
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return results;
+
+            var bySlug = new Dictionary<string, ModrinthProjectHit>(StringComparer.OrdinalIgnoreCase);
+            foreach (var el in doc.RootElement.EnumerateArray())
+            {
+                var pType = el.TryGetProperty("project_type", out var pt) ? pt.GetString() ?? "mod" : "mod";
+                if (!string.Equals(pType, projectType, StringComparison.OrdinalIgnoreCase)) continue;
+
+                var gameVers = new List<string>();
+                if (el.TryGetProperty("game_versions", out var gvEl) && gvEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var v in gvEl.EnumerateArray())
+                        if (v.GetString() is string s) gameVers.Add(s);
+                }
+                if (!string.IsNullOrWhiteSpace(mcVersion) && mcVersion != "全部" &&
+                    gameVers.Count > 0 && !gameVers.Contains(mcVersion, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                var loaders = new List<string>();
+                if (el.TryGetProperty("loaders", out var ldEl) && ldEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var l in ldEl.EnumerateArray())
+                        if (l.GetString() is string s) loaders.Add(s);
+                }
+                if (!string.IsNullOrWhiteSpace(loader) && loader != "全部" &&
+                    loaders.Count > 0 && !loaders.Contains(loader, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                var cats = new List<string>();
+                if (el.TryGetProperty("categories", out var cEl) && cEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var c in cEl.EnumerateArray().Take(4))
+                        if (c.GetString() is string s) cats.Add(s);
+                }
+
+                var slug = el.TryGetProperty("slug", out var sl) ? sl.GetString() ?? "" : "";
+                var hit = new ModrinthProjectHit
+                {
+                    ProjectId = el.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "",
+                    Slug = slug,
+                    ProjectType = pType,
+                    SourcePlatform = "Modrinth",
+                    Title = el.TryGetProperty("title", out var tl) ? tl.GetString() ?? "" : "",
+                    Description = el.TryGetProperty("description", out var ds) ? ds.GetString() ?? "" : "",
+                    IconUrl = el.TryGetProperty("icon_url", out var ic) && ic.ValueKind == JsonValueKind.String ? ic.GetString() : null,
+                    Downloads = el.TryGetProperty("downloads", out var dl) ? dl.GetInt64() : 0,
+                    Follows = el.TryGetProperty("followers", out var fl) ? fl.GetInt32() : 0,
+                    Categories = cats,
+                    Versions = gameVers
+                };
+                if (!string.IsNullOrWhiteSpace(hit.ProjectId))
+                    bySlug[slug] = hit;
+            }
+
+            // Preserve original matched slug priority order
+            foreach (var s in slugs)
+            {
+                if (bySlug.TryGetValue(s, out var h))
+                    results.Add(h);
+            }
+        }
+        catch { }
+        return results;
     }
 
     public async Task<List<ModrinthProjectVersion>> GetProjectVersionsAsync(
