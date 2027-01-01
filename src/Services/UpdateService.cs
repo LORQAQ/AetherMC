@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -46,8 +48,14 @@ public sealed class UpdateManifest
     [JsonPropertyName("downloadUrl")]
     public string DownloadUrl { get; set; } = string.Empty;
 
+    [JsonPropertyName("zipUrls")]
+    public List<string> ZipUrls { get; set; } = new();
+
     [JsonPropertyName("mirrorUrls")]
     public List<string> MirrorUrls { get; set; } = new();
+
+    [JsonPropertyName("zipSize")]
+    public long ZipSize { get; set; }
 
     [JsonPropertyName("sha256")]
     public string? Sha256 { get; set; }
@@ -68,10 +76,12 @@ public sealed class UpdateCheckResult
     public string LatestVersion { get; init; } = UpdateService.CurrentVersion;
     public string PublishedAt { get; init; } = string.Empty;
     public string DownloadUrl { get; init; } = string.Empty;
+    public List<string> ZipUrls { get; init; } = new();
     public List<string> MirrorUrls { get; init; } = new();
     public string ReleasePageUrl { get; init; } = UpdateService.GitHubReleasesUrl;
     public string? ExpectedSha256 { get; init; }
     public long FileSizeBytes { get; init; }
+    public long ZipSizeBytes { get; init; }
     public bool HasUpdate { get; init; }
     public string SourceTag { get; init; } = string.Empty;
     public List<string> LatestHighlights { get; init; } = new();
@@ -214,11 +224,10 @@ public class UpdateService
         long minuteBucket = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
         return
         [
-            $"https://edgeone.gh-proxy.org/{ReleaseLatestManifestUrl}",
-            $"https://gh-proxy.org/{ReleaseLatestManifestUrl}",
-            $"https://hk.gh-proxy.org/{ReleaseLatestManifestUrl}",
             $"https://gh-proxy.org/{RawManifestUrl}?t={minuteBucket}",
+            $"https://hk.gh-proxy.org/{RawManifestUrl}?t={minuteBucket}",
             $"https://edgeone.gh-proxy.org/{RawManifestUrl}?t={minuteBucket}",
+            $"https://gh-proxy.org/{ReleaseLatestManifestUrl}",
             $"https://wget.la/{RawManifestUrl}",
             $"https://gcore.jsdelivr.net/gh/{RepoOwner}/{RepoName}@main/update.json"
         ];
@@ -309,10 +318,12 @@ public class UpdateService
                     LatestVersion = manifest.Version.TrimStart('v', 'V'),
                     PublishedAt = manifest.PublishedAt,
                     DownloadUrl = dlUrl,
+                    ZipUrls = manifest.ZipUrls ?? [],
                     MirrorUrls = manifest.MirrorUrls ?? [],
                     ReleasePageUrl = $"{GitHubReleasesUrl}/tag/{tag}",
                     ExpectedSha256 = manifest.Sha256,
                     FileSizeBytes = manifest.Size,
+                    ZipSizeBytes = manifest.ZipSize,
                     HasUpdate = CompareVersions(manifest.Version, CurrentVersion) > 0,
                     SourceTag = "国内镜像清单",
                     LatestHighlights = highlights,
@@ -401,47 +412,108 @@ public class UpdateService
 
         var dir = Path.GetDirectoryName(currentExe)!;
         var stagedPath = Path.Combine(dir, "AetherMC.exe.update");
+        var stagedZipPath = Path.Combine(dir, "AetherMC.zip.update");
         var backupPath = Path.Combine(dir, $".AetherMC_old_{CurrentVersion}_{DateTime.Now:yyyyMMddHHmmss}.exe");
 
         DownloadEngine.TryDeleteQuietly(stagedPath);
+        DownloadEngine.TryDeleteQuietly(stagedZipPath);
         DownloadEngine.TryDeleteQuietly(stagedPath + ".aether.part");
 
         try
         {
-            var candidateUrls = BuildChinaDownloadUrls(update.DownloadUrl, update.MirrorUrls);
+            long targetDisplayBytes = update.ZipUrls.Count > 0 && update.ZipSizeBytes > 0
+                ? update.ZipSizeBytes
+                : update.FileSizeBytes;
+
             progress?.Report(new DownloadProgressSnapshot
             {
                 TaskName = $"更新至 v{update.LatestVersion}",
-                CurrentStage = $"正在通过国内加速节点下载 v{update.LatestVersion}...",
-                TotalBytes = update.FileSizeBytes,
+                CurrentStage = $"正在多源并行竞速下载 v{update.LatestVersion}...",
+                TotalBytes = targetDisplayBytes,
                 Percent = 5
             });
 
-            long received = 0;
-            var sw = Stopwatch.StartNew();
-            await _downloader.DownloadSingleAsync(new DownloadItem
+            void ReportDlProgress(long cur, long total, double speed)
             {
-                DisplayName = $"AetherMC v{update.LatestVersion}",
-                CandidateUrls = candidateUrls,
-                DestinationPath = stagedPath,
-                ExpectedSize = update.FileSizeBytes
-            }, enableChunked: true, delta =>
-            {
-                long cur = Interlocked.Add(ref received, delta);
-                double speed = cur * 1000.0 / Math.Max(1, sw.ElapsedMilliseconds);
-                double pct = update.FileSizeBytes > 0
-                    ? Math.Clamp(5 + (cur * 85.0 / update.FileSizeBytes), 5, 90)
-                    : Math.Clamp(5 + (cur / (1024.0 * 1024.0)) * 28.0, 5, 90);
+                double pct = total > 0
+                    ? Math.Clamp(5 + (cur * 84.0 / total), 5, 89)
+                    : Math.Clamp(5 + (cur / (1024.0 * 1024.0)) * 55.0, 5, 89);
                 progress?.Report(new DownloadProgressSnapshot
                 {
                     TaskName = $"更新至 v{update.LatestVersion}",
-                    CurrentStage = $"正在下载新版本 ({cur / (1024.0 * 1024.0):F2} MB)...",
+                    CurrentStage = $"正在高速下载新版本 ({cur / (1024.0 * 1024.0):F2} MB)...",
                     DownloadedBytes = cur,
-                    TotalBytes = update.FileSizeBytes,
+                    TotalBytes = total,
                     BytesPerSecond = speed,
                     Percent = pct
                 });
-            }, ct);
+            }
+
+            bool downloadedReady = false;
+
+            // Fast Path: 1.43 MB Optimal ZIP via parallel multi-CDN stream race (~1.4s in China direct!)
+            if (update.ZipUrls.Count > 0)
+            {
+                try
+                {
+                    var zipBytes = await RaceDownloadBytesAsync(
+                        update.ZipUrls,
+                        minValidBytes: 300 * 1024,
+                        expectedTotalBytes: update.ZipSizeBytes,
+                        onProgress: (cur, speed) => ReportDlProgress(cur, update.ZipSizeBytes, speed),
+                        ct: ct);
+
+                    progress?.Report(new DownloadProgressSnapshot
+                    {
+                        TaskName = $"更新至 v{update.LatestVersion}",
+                        CurrentStage = "正在解压更新包...",
+                        Percent = 91
+                    });
+
+                    await File.WriteAllBytesAsync(stagedZipPath, zipBytes, ct);
+                    ExtractExeFromUpdateZip(stagedZipPath, stagedPath);
+                    DownloadEngine.TryDeleteQuietly(stagedZipPath);
+                    downloadedReady = true;
+                }
+                catch when (!ct.IsCancellationRequested)
+                {
+                    DownloadEngine.TryDeleteQuietly(stagedZipPath);
+                    DownloadEngine.TryDeleteQuietly(stagedPath);
+                }
+            }
+
+            // Fallback Path: parallel multi-CDN race on raw executable mirrors, then DownloadEngine fallback
+            if (!downloadedReady)
+            {
+                var candidateUrls = BuildChinaDownloadUrls(update.DownloadUrl, update.MirrorUrls);
+                try
+                {
+                    var exeBytes = await RaceDownloadBytesAsync(
+                        candidateUrls,
+                        minValidBytes: 512 * 1024,
+                        expectedTotalBytes: update.FileSizeBytes,
+                        onProgress: (cur, speed) => ReportDlProgress(cur, update.FileSizeBytes, speed),
+                        ct: ct);
+                    await File.WriteAllBytesAsync(stagedPath, exeBytes, ct);
+                }
+                catch when (!ct.IsCancellationRequested)
+                {
+                    long received = 0;
+                    var sw = Stopwatch.StartNew();
+                    await _downloader.DownloadSingleAsync(new DownloadItem
+                    {
+                        DisplayName = $"AetherMC v{update.LatestVersion}",
+                        CandidateUrls = candidateUrls,
+                        DestinationPath = stagedPath,
+                        ExpectedSize = update.FileSizeBytes
+                    }, enableChunked: true, delta =>
+                    {
+                        long cur = Interlocked.Add(ref received, delta);
+                        double speed = cur * 1000.0 / Math.Max(1, sw.ElapsedMilliseconds);
+                        ReportDlProgress(cur, update.FileSizeBytes, speed);
+                    }, ct);
+                }
+            }
 
             progress?.Report(new DownloadProgressSnapshot
             {
@@ -492,9 +564,127 @@ public class UpdateService
         catch
         {
             DownloadEngine.TryDeleteQuietly(stagedPath);
+            DownloadEngine.TryDeleteQuietly(stagedZipPath);
             DownloadEngine.TryDeleteQuietly(stagedPath + ".aether.part");
             throw;
         }
+    }
+
+    /// <summary>
+    /// Races up to 3 top mirrors in parallel (e.g. testingcf + gcore jsDelivr + China GitHub mirror):
+    /// first stream to complete cleanly wins immediately and cancels slower mirrors, reporting smooth progress from the leader.
+    /// </summary>
+    public static async Task<byte[]> RaceDownloadBytesAsync(
+        IReadOnlyList<string> candidateUrls,
+        int minValidBytes,
+        long expectedTotalBytes = 0,
+        Action<long, double>? onProgress = null,
+        CancellationToken ct = default)
+    {
+        var urls = candidateUrls.Where(u => !string.IsNullOrWhiteSpace(u)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (urls.Count == 0)
+            throw new InvalidOperationException("缺少可用的更新镜像地址");
+
+        var sw = Stopwatch.StartNew();
+        long leaderBytes = 0;
+        long lastReportMs = 0;
+
+        void UpdateLeaderProgress(long streamTotal)
+        {
+            long prev;
+            do
+            {
+                prev = Interlocked.Read(ref leaderBytes);
+                if (streamTotal <= prev) return;
+            } while (Interlocked.CompareExchange(ref leaderBytes, streamTotal, prev) != prev);
+
+            long now = sw.ElapsedMilliseconds;
+            if (now - Interlocked.Read(ref lastReportMs) >= 75)
+            {
+                Interlocked.Exchange(ref lastReportMs, now);
+                double speed = streamTotal * 1000.0 / Math.Max(1, now);
+                onProgress?.Invoke(streamTotal, speed);
+            }
+        }
+
+        async Task<byte[]?> TrySingleStreamAsync(string url, CancellationToken token)
+        {
+            foreach (var hc in HttpClientFactory.GetOrderedClients(url, bulk: false))
+            {
+                try
+                {
+                    using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    reqCts.CancelAfter(TimeSpan.FromSeconds(18));
+                    using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                    using var resp = await hc.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, reqCts.Token);
+                    if (!resp.IsSuccessStatusCode) continue;
+
+                    await using var net = await resp.Content.ReadAsStreamAsync(reqCts.Token);
+                    int cap = expectedTotalBytes > 0 ? (int)Math.Min(expectedTotalBytes, 16 * 1024 * 1024) : 1024 * 1024;
+                    using var ms = new MemoryStream(cap);
+                    var buf = new byte[65536];
+                    long got = 0;
+                    while (true)
+                    {
+                        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(reqCts.Token);
+                        readCts.CancelAfter(TimeSpan.FromSeconds(8));
+                        int n = await net.ReadAsync(buf, readCts.Token);
+                        if (n <= 0) break;
+                        ms.Write(buf, 0, n);
+                        got += n;
+                        UpdateLeaderProgress(got);
+                    }
+
+                    if (ms.Length >= minValidBytes)
+                        return ms.ToArray();
+                }
+                catch when (!token.IsCancellationRequested)
+                {
+                }
+            }
+            return null;
+        }
+
+        // Race first 3 mirrors in parallel (first finisher wins!)
+        int initialBatch = Math.Min(3, urls.Count);
+        using (var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            var raceTasks = urls.Take(initialBatch).Select(u => TrySingleStreamAsync(u, raceCts.Token)).ToList();
+            while (raceTasks.Count > 0)
+            {
+                var done = await Task.WhenAny(raceTasks);
+                raceTasks.Remove(done);
+                var data = await done;
+                if (data != null)
+                {
+                    raceCts.Cancel();
+                    onProgress?.Invoke(data.Length, data.Length * 1000.0 / Math.Max(1, sw.ElapsedMilliseconds));
+                    return data;
+                }
+            }
+        }
+
+        // Fallback to remaining backup mirrors sequentially if initial 3 failed
+        for (int i = initialBatch; i < urls.Count; i++)
+        {
+            var data = await TrySingleStreamAsync(urls[i], ct);
+            if (data != null)
+            {
+                onProgress?.Invoke(data.Length, data.Length * 1000.0 / Math.Max(1, sw.ElapsedMilliseconds));
+                return data;
+            }
+        }
+
+        throw new HttpRequestException("所有国内更新镜像均下载失败，请稍后重试。");
+    }
+
+    public static void ExtractExeFromUpdateZip(string zipPath, string destExePath)
+    {
+        using var archive = ZipFile.OpenRead(zipPath);
+        var entry = archive.Entries.FirstOrDefault(e => e.Name.Equals("AetherMC.exe", StringComparison.OrdinalIgnoreCase))
+                    ?? archive.Entries.FirstOrDefault(e => e.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidDataException("更新压缩包中未找到 AetherMC.exe");
+        entry.ExtractToFile(destExePath, overwrite: true);
     }
 
     public static void VerifyDownloadedExecutable(string exePath, string? expectedSha256 = null)

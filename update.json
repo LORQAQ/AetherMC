@@ -3,6 +3,13 @@
   "tag": "v2.1.2",
   "publishedAt": "2027-01-01",
   "downloadUrl": "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.bin",
+  "zipUrls": [
+    "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.zip",
+    "https://gcore.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.zip",
+    "https://gh.catmak.name/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.zip",
+    "https://v6.gh-proxy.org/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.zip"
+  ],
+  "zipSize": 1506755,
   "mirrorUrls": [
     "https://testingcf.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.bin",
     "https://gcore.jsdelivr.net/gh/LORQAQ/AetherMC@dist-v2.1.2/AetherMC.bin",
@@ -13,8 +20,8 @@
     "https://gh-proxy.org/https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe",
     "https://github.com/LORQAQ/AetherMC/releases/download/v2.1.2/AetherMC.exe"
   ],
-  "sha256": "b250a081fdf1b35a59abe5b66facda6347969ec295f2862a7db445994196f3f1",
-  "size": 2848133,
+  "sha256": "653817454bd564e5bccb5c7aff7b1232756d6b9be80b2e389771a887a0f3950f",
+  "size": 2856325,
   "highlights": [
     "修复 1~6 MB 独立下载误走单线程与进度条不动问题，现自动多源并行分片竞速",
     "更新下载新增双加速 CDN + 多条国内高速 Range 镜像并行拉取，移除限速慢节点，提速 5~10 倍",

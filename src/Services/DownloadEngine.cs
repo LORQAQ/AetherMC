@@ -767,8 +767,8 @@ public class DownloadEngine
             int segCount = (int)Math.Clamp(remaining / (256 * 1024), 4, maxSegments);
             long segSize = remaining / segCount;
 
-            // Stripe segments across top 3 mirrors when standalone multi-source racing is active (aggregates multiple CDN pipes!)
-            int stripeMirrorCount = maxSegments >= 8 ? Math.Min(3, orderedMirrors.Count) : 1;
+            // Route all segments to the fastest race-winning mirror first (zero slow-mirror tail amplification!);
+            // backup mirrors serve strictly as instant failover when a segment errors or drips < 120 KB/s!
             bool useDualPath = HttpClientFactory.HasActiveSystemProxy && maxSegments >= 8;
 
             using var segCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -784,7 +784,7 @@ public class DownloadEngine
                 {
                     Exception? segErr = null;
                     var attempts = new List<(string Url, HttpClient Client)>();
-                    var segPrimaryUrl = orderedMirrors[segIdx % stripeMirrorCount];
+                    var segPrimaryUrl = primaryUrl;
                     var primaryClients = HttpClientFactory.GetOrderedClients(segPrimaryUrl, bulk: true);
                     var primaryClient = (useDualPath && !HttpClientFactory.IsChinaDomesticHost(segPrimaryUrl) && segIdx % 3 == 2)
                         ? HttpClientFactory.DirectBulkDownloadClient
